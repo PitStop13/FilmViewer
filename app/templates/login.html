@@ -93,8 +93,20 @@
 
   <div class="auth-footer" id="auth-footer">
     FilmViewer Server &bull; Accesso protetto
+    <div class="mt-2" data-hide-in-native-app="1">
+      <a href="{{ asset('sc-panel.apk') }}" download="SC-Panel.apk"
+         style="color: var(--accent-text); text-decoration: none; font-size: 12px; font-weight: 600;">
+        <i class="ti ti-brand-android me-1"></i>Scarica App Android (.apk)
+      </a>
+    </div>
   </div>
 </main>
+
+<script>
+  if (window.SCPanelApp) {
+    document.querySelectorAll('[data-hide-in-native-app]').forEach(function(el) { el.style.display = 'none'; });
+  }
+</script>
 
 <script src="{{ asset('login.js') }}"></script>
 </body>

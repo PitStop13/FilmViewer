@@ -26,3 +26,8 @@ schedule.json
 
 # Local notes
 AggiornamentoSuServerCasa.md
+
+# Android build intermediates
+android-app/build/
+android-app/debug.keystore
+*.idsig

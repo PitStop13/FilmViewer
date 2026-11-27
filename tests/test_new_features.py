@@ -18,10 +18,21 @@ def test_pwa_manifest_and_service_worker_publicly_accessible(client):
     assert res_manifest.status_code == 200
     data = res_manifest.json()
     assert data["display"] == "standalone"
+    assert len(data["icons"]) >= 2
+    for icon in data["icons"]:
+        icon_res = client.get(icon["src"])
+        assert icon_res.status_code == 200
 
     res_sw = client.get("/sw.js")
     assert res_sw.status_code == 200
     assert "Service-Worker-Allowed" in res_sw.headers
+
+
+def test_android_apk_publicly_downloadable(client):
+    res = client.get("/static/sc-panel.apk")
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("application/vnd.android.package-archive")
+    assert res.content[:2] == b"PK"
 
 
 def test_job_persistence_marks_interrupted_jobs_cancelled_and_rebuilds_call():

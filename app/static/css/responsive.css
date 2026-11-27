@@ -103,15 +103,80 @@
       .page-wrapper {
         margin-left: 0 !important;
         margin-top: 56px;
-        padding-bottom: env(safe-area-inset-bottom, 0);
+        padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
       }
 
       .page-header {
-        padding: 12px 0 !important;
+        padding: 8px 0 !important;
       }
 
       .page-title {
-        font-size: 20px !important;
+        font-size: 17px !important;
+      }
+
+      .page-header #theme-button {
+        display: none;
+      }
+
+      .theme-panel {
+        position: fixed;
+        top: 58px;
+        right: 10px;
+        width: min(320px, calc(100vw - 20px));
+        z-index: 1060;
+      }
+
+      .notif-panel {
+        width: min(330px, calc(100vw - 20px));
+      }
+
+      .page-body {
+        padding-top: 12px !important;
+      }
+
+      .sh-hero {
+        padding: 8px 0 14px;
+      }
+
+      .sh-art > span {
+        filter: none !important;
+      }
+
+      /* Mobile scroll performance: avoid compositor layer bloat, backdrop-filter
+         passes, and content-visibility jumps on Android/iOS touch scrolling. */
+      html {
+        scroll-behavior: auto;
+      }
+
+      .shelf {
+        content-visibility: visible;
+        contain-intrinsic-size: auto;
+      }
+
+      .shelf-rail {
+        scroll-behavior: auto;
+        will-change: auto;
+        transform: none;
+        contain: style;
+      }
+
+      .result-card,
+      .cw-card {
+        transform: none;
+        backface-visibility: visible;
+        -webkit-backface-visibility: visible;
+        transition: border-color .15s ease !important;
+      }
+
+      .mobile-bottom-nav,
+      .status-ribbon,
+      .cw-badge-top .badge {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+
+      .mobile-bottom-nav {
+        background: var(--bg-surface, #10151F);
       }
 
       /* Source selector: horizontal scroll on narrow screens */
@@ -119,10 +184,11 @@
         flex-wrap: nowrap;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
-        padding-bottom: 4px;
+        padding: 2px 0 6px;
         scrollbar-width: none;
       }
       .source-selector::-webkit-scrollbar { display: none; }
+      #btn-refresh-home { margin-left: 0 !important; }
 
       /* An association row stacks: the origin badge moves under the text. */
       .lib-row { flex-wrap: wrap; }
@@ -146,7 +212,7 @@
         padding-right: 16px !important;
         scroll-padding-left: 4px !important;
         scroll-padding-right: 16px !important;
-        scroll-snap-type: x proximity;
+        scroll-snap-type: none;
       }
     }
 
@@ -182,7 +248,11 @@
       }
 
       .page-body {
-        padding-top: 16px !important;
+        padding-top: 10px !important;
+      }
+
+      .sh-hero {
+        padding: 4px 0 12px;
       }
 
       /* Job cards: prevent overflow on tiny screens */
@@ -456,13 +526,12 @@
         scroll-padding-left: 4px !important;
         scroll-padding-right: 16px !important;
         gap: 10px;
-        scroll-snap-type: x proximity;
+        scroll-snap-type: none;
       }
       .shelf-item,
       .cw-item {
-        scroll-snap-align: start;
-        flex: 0 0 136px;
-        width: 136px;
+        flex: 0 0 132px;
+        width: 132px;
       }
     }
 
@@ -479,6 +548,6 @@
         transform: translate(-50%, -50%) scale(1);
       }
       .poster-play {
-        opacity: 0.9;
+        display: none !important;
       }
     }

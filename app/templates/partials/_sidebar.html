@@ -105,6 +105,14 @@
             <i class="ti ti-settings" style="font-size:15px;flex-shrink:0"></i>
             Impostazioni
           </button>
+          <a class="btn-sidebar-settings text-decoration-none" href="{{ asset('sc-panel.apk') }}" download="SC-Panel.apk" data-hide-in-native-app="1">
+            <i class="ti ti-brand-android text-success" style="font-size:15px;flex-shrink:0"></i>
+            Scarica App Android
+          </a>
+          <button class="btn-sidebar-settings" data-native-app-only="1" data-action="native:changeServer" style="display:none">
+            <i class="ti ti-server-cog" style="font-size:15px;flex-shrink:0"></i>
+            Cambia server
+          </button>
           <span id="app-version" class="sidebar-version" title="Versione del pannello"></span>
         </div>
       </div>

@@ -380,7 +380,7 @@ function renderContinueWatchingRail() {
     col.innerHTML = `
       <div class="result-card cw-card" data-action="cw:open-details" data-cw-id="${escapeHtml(item.id)}" title="${escapeHtml(item.title)}">
         <div class="poster-wrap">
-          ${pUrl ? `<img src="${encodeURI(pUrl)}" alt="${escapeHtml(item.title)}" loading="lazy">` : `<div class="poster-noimg"><i class="ti ti-movie"></i></div>`}
+          ${pUrl ? `<img src="${encodeURI(pUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" decoding="async">` : `<div class="poster-noimg"><i class="ti ti-movie"></i></div>`}
           <div class="poster-overlay"></div>
           <div class="cw-badge-top">
             <span class="badge ${typeBadgeCls}">${typeBadgeLabel}</span>
@@ -669,7 +669,6 @@ async function showStartPage(forceRefresh = false) {
   }
 
   _setStartPageVisible(true);
-  loadContinueWatching();
   const cat = _homeCategory || 'all';
   const cacheKey = `sc_${cat}`;
 
@@ -818,6 +817,15 @@ function _wireShelfArrows(section) {
   const rail = section.querySelector('.shelf-rail');
   const prev = section.querySelector('.shelf-arrow-prev');
   const next = section.querySelector('.shelf-arrow-next');
+  if (!rail || !prev || !next) return () => {};
+
+  // Touch devices hide the desktop hover arrows and scroll natively on the
+  // compositor; skipping scroll-sync and mouse-drag listeners keeps rails silky.
+  if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+    prev.hidden = true;
+    next.hidden = true;
+    return () => {};
+  }
 
   function step() {
     const card = rail.querySelector('.shelf-item:not(.d-none)');

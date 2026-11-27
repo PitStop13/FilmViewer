@@ -62,7 +62,7 @@
       margin-bottom: 12px;
     }
     .source-btn {
-      padding: 5px 16px;
+      padding: 6px 14px;
       border-radius: 20px;
       border: 1px solid var(--border-mid);
       background: transparent;
@@ -71,10 +71,12 @@
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      transition: all .15s;
-      display: flex;
+      transition: background .15s, color .15s, border-color .15s;
+      display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .source-btn.active {
       background: var(--accent-dim);

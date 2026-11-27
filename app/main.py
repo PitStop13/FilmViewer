@@ -1,7 +1,10 @@
 import asyncio
 import hashlib
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
+
+mimetypes.add_type("application/vnd.android.package-archive", ".apk")
 from functools import lru_cache
 from pathlib import Path
 

@@ -4,7 +4,7 @@
 
 <p align="center">
   <b>Un'interfaccia web moderna, veloce e intuitiva per esplorare, guardare e scaricare film e serie TV per uso personale.</b><br/>
-  Watch Party JAM sincronizzato in tempo reale, streaming player HLS con modalità Riempi Schermo (rimozione barre nere per PC e mobile in stile Netflix), catalogo dinamico di Film, Serie TV e Anime, auto-recovery intelligente del dominio, motore di download ultra-rapido con pausa/ripresa/cancellazione pulita, I miei Preferiti (❤️), temi personalizzati (incluso Nero OLED) e gestione multi-utenza con ruoli e richieste.
+  Watch Party JAM sincronizzato in tempo reale, streaming player HLS con modalità Riempi Schermo (rimozione barre nere per PC e mobile in stile Netflix), App Android dedicata a schermo intero (<code>SC-Panel.apk</code>), catalogo dinamico di Film e Serie TV, auto-recovery intelligente del dominio, motore di download persistente con pausa/ripresa/cancellazione pulita, I miei Preferiti (❤️), 9 temi personalizzati (incluso Nero OLED) e gestione multi-utenza con ruoli e richieste.
 </p>
 
 <p align="center">
@@ -68,6 +68,7 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
 - **Pausa, Ripresa e Cancellazione Istantanea:**
   - **Pausa / Resume:** Metti in pausa qualsiasi download e riprendilo in un secondo momento riscaricando unicamente i segmenti mancanti.
   - **Cancellazione Pulita:** Cliccando sulla **X** durante il download o mentre è in pausa, il worker viene terminato all'istante, la memoria RAM viene disallocata, i file temporanei vengono cancellati dal disco e la lista si aggiorna immediatamente in tempo reale senza errori.
+- **Coda Persistente su SQLite:** I download programmati, completati, falliti o interrotti da un riavvio vengono salvati nel database SQLite (`panel.db`) e ripristinati automaticamente all'avvio.
 - **Multi-Traccia Audio & Sottotitoli:** Possibilità di selezionare la lingua audio desiderata e scaricare i sottotitoli incorporati nel contenitore video (.mkv/.mp4) o come file `.vtt` separati.
 - **Muxing con FFmpeg & Naming Personalizzato:** Assemblaggio continuo con FFmpeg e template di rinomina dei file personalizzabili (compatibili al 100% con Plex, Jellyfin ed Emby).
 
@@ -82,15 +83,15 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
 ---
 
 ### 🎬 Catalogo Dinamico & Raccomandazioni Intelligenti
-- **Home Page Sempre Nuova:** Classifiche aggiornate (Top 10 settimanale e mensile) e caroselli a rotazione che pescano continuamente dal catalogo per non mostrare mai una pagina statica.
-- **Supporto Completo per Film, Serie TV e Anime:** Motore di ricerca universale e visualizzazione schede dettagliate con trame, generi, stagioni ed episodi anche per anime (AnimeUnity).
+- **Home Page Sempre Nuova:** Classifiche aggiornate (Top 10 di oggi, Di tendenza, Aggiunti di recente) e caroselli a rotazione divisi per Film e Serie TV per non mostrare mai una pagina statica.
+- **Supporto Completo per Film e Serie TV:** Motore di ricerca universale con filtri rapidi e visualizzazione schede dettagliate con trame, generi, stagioni, episodi, trailer e stato in libreria.
 - **"Perché hai guardato...":** Algoritmo di raccomandazione personalizzato basato sulla reale cronologia di visione dell'utente.
 - **Navigazione a Zero Latenza (Stale-While-Revalidate):** I dati del catalogo e le locandine vengono pre-risolti e serviti con latenza percepita di 0 ms.
 
 ---
 
 ### ▶️ Web Player HLS Integrato & "Continua a Guardare"
-- **Streaming Diretto nel Browser:** Guarda film, serie TV e anime con un click senza dover attendere il completamento del download.
+- **Streaming Diretto nel Browser e in App:** Guarda film, serie TV e file locali con un click senza dover attendere il completamento del download (con remux automatico MKV → MP4 per piena compatibilità su iOS/Safari).
 - **Pinch-to-Zoom & Modalità Riempi Schermo (Mobile & Desktop in Stile Netflix):**
   - **Su PC e Computer Desktop:** Clicca sul pulsante **"Riempi"** (icona aspect ratio) nella barra dei controlli o nell'intestazione a schermo intero, oppure premi il tasto rapido **`Z`** (o `C`) da tastiera: le barre nere (letterbox/pillarbox) scompaiono all'istante forzando il video a occupare l'intero schermo o finestra (`object-fit: cover`). Con un altro clic o premendo nuovamente `Z`, il video torna immediatamente alle proporzioni originali con le barre nere (`object-fit: contain`).
   - **Su Smartphone e Tablet (Mobile):** Trascina verso l'esterno con due dita (pinch-out) per riempire lo schermo ed eliminare le barre nere; rimpicciolisci verso l'interno con due dita (pinch-in) per tornare alla modalità originale con barre nere.
@@ -101,14 +102,14 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
   - Rotazione orizzontale (landscape) fluida sui telefoni senza ostacoli visivi.
   - Interfaccia libera da pulsanti flottanti o elementi sovrapposti invasivi: controlli nativi del browser sempre accessibili e auto-hide dopo l'inattività.
 - **Passaggio Automatico al Prossimo Episodio ("Zero Interruzioni"):**
-  - Durante la visione di serie TV, anime e file locali (`#/files`), non appena l'episodio giunge al termine naturale o si scorre la barra di riproduzione fino al fondo della puntata (`remaining <= 1s`), il player avvia direttamente e in automatico il prossimo episodio.
+  - Durante la visione di serie TV e file locali (`#/files`), non appena l'episodio giunge al termine naturale o si scorre la barra di riproduzione fino al fondo della puntata (`remaining <= 1s`), il player avvia direttamente e in automatico il prossimo episodio.
   - Nessun popup o conto alla rovescia che copre la scena finale: transizione fluida e continua anche rimanendo in modalità a schermo intero.
   - Risoluzione intelligente della puntata successiva (incluso il cambio automatico alla stagione seguente al termine dell'ultima puntata).
 - **Intestazione a Schermo Intero (Fullscreen Header) ad Alta Leggibilità:**
   - Intestazione superiore moderna in stile streaming con titolo dell'opera in 22px ultra-bold, badge pill ad alto contrasto per la serie (`S1 : E2`) o per il film (`Film`), titolo della puntata e pulsante rapido **"Esci (F)"** affiancato dal tasto freccia.
   - Sfumatura superiore cinematografica con `backdrop-filter: blur(8px)` che garantisce contrasto e leggibilità assoluta su qualsiasi scena.
   - Comportamento mouse intelligente: l'intestazione si mostra all'avvio a schermo intero e sui movimenti del mouse, rimanendo permanentemente visibile finché il cursore staziona sopra di essa.
-- **Risoluzione Automatica per Serie TV & Anime:** Seleziona in automatico l'ultimo episodio guardato o avvia il primo episodio di default, con passaggio fluido all'episodio successivo.
+- **Risoluzione Automatica per Serie TV:** Seleziona in automatico l'ultimo episodio guardato o avvia il primo episodio di default, con passaggio fluido all'episodio successivo.
 - **Selettore Risoluzione & Audio:** Scelta rapida della qualità video (Auto, 1080p, 720p, 480p) e selezione delle tracce audio disponibili.
 - **Set Completo di Scorciatoie da Tastiera:**
   - `Spazio` o `K`: Play / Pausa.
@@ -126,21 +127,31 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
 ---
 
 ### 👥 Multi-Utenza, Ruoli & Sistema di Richieste
-- **Profili Protetti:** Autenticazione sicura con hash bcrypt per le password e gestione delle sessioni tramite cookie protetti.
+- **Profili Protetti:** Autenticazione locale sempre attiva all'avvio con hash bcrypt per le password, cookie di sessione sicuri e blocco temporaneo anti brute-force dopo 10 tentativi errati.
 - **Ruoli & Permessi Granulari:**
   - **Amministratore:** Controllo completo delle impostazioni di rete, gestione sorgente, librerie disco, approvazione richieste e gestione utenti.
-  - **Utente Base:** Accesso indipendente allo streaming, cronologia personale, download dei propri contenuti e invio di richieste.
+  - **Utente Base:** Accesso indipendente allo streaming, cronologia personale e invio di richieste.
 - **Flusso Richieste con Notifiche SSE:** Gli utenti possono richiedere titoli non ancora presenti sul server; gli amministratori possono approvare, rifiutare o avviare il download con aggiornamento in tempo reale (badge campanella e notifiche push interne).
-- **File Manager Integrato (`#/files`) & Pulizia Automatica:** Sezione dedicata per consultare i file salvati su disco; l'eliminazione di un elemento ripulisce fisicamente i file e le cartelle vuote.
+- **File Manager Multi-Root (`#/files`) & Pulizia Automatica:** Sezione dedicata per consultare e spostare i file tra tutte le librerie configurate (`videos`, `film`, `tv`) con selettore visuale delle cartelle; l'eliminazione di un elemento ripulisce fisicamente i file e le cartelle vuote.
+
+---
+
+### 📱 App Android Fullscreen (`SC-Panel.apk`), PWA & Ottimizzazione Mobile
+- **App Android Nativa Scaricabile (`SC-Panel.apk`):**
+  - Scaricabile direttamente dal menu laterale o dalla schermata di login del pannello (**Scarica App Android**).
+  - Si apre **a schermo intero** senza barra degli indirizzi o schede di Chrome, collegandosi direttamente all'IP locale del tuo server (`http://<IP-SERVER>:9876`, modificabile in qualsiasi momento dal menu *Cambia server* o dalla schermata di errore).
+  - Mantiene la sessione salvata tramite cookie persistenti, supporta la riproduzione video fullscreen con rotazione automatica in orizzontale e il download diretto dei file.
+- **PWA & Icone Dedicate:** Supporto completo a `manifest.webmanifest` (icone PNG 192px/512px/maskable) e Service Worker per installazione su HTTPS o aggiunta alla schermata Home su iOS/Safari.
+- **UX Mobile Fluida a 60 FPS:** Barra di navigazione inferiore dedicata (*Home, Preferiti, Richieste, Download, File*), scroll touch nativo accelerato su GPU (senza listener globali bloccanti né `backdrop-filter` pesanti sulle card), pillole filtro scorrevoli su riga singola e header compatto.
 
 ---
 
 ### 🎨 Design Moderno & Reattivo (Smart TV, PC & Mobile)
-- **Aestetica Premium:** Interfaccia raffinata con palette armoniose, trasparenze in stile glassmorphism, badge di stato chiari e micro-animazioni fluide.
-- **Selettore Temi Personalizzati (6 Stili, Incluso Nero OLED):** Personalizza l'aspetto dell'applicazione con un clic dall'icona nella barra superiore o dalle Impostazioni. Temi disponibili: *Scuro Classico* (Default), *Bianco Perla* (Luminoso), *Viola Galassia* (Cosmico), *Ciano Abissale* (Vaporwave), *Nero OLED* (100% nero assoluto perfetto per TV e display OLED/AMOLED con risparmio energetico) e *Rosso Rubino*.
+- **Estetica Premium:** Interfaccia raffinata con palette armoniose, badge di stato chiari e micro-animazioni fluide.
+- **Selettore Temi Personalizzati (9 Stili, Incluso Nero OLED):** Personalizza l'aspetto dell'applicazione con un clic dall'icona nella barra superiore o dalle Impostazioni. Temi disponibili: *Blu Notte* (Default), *Rosa Neon*, *Verde Smeraldo*, *Arancione Fuoco*, *Bianco Perla* (Luminoso), *Viola Galassia*, *Ciano Abissale*, *Nero OLED* (100% nero assoluto perfetto per TV e display OLED/AMOLED) e *Rosso Rubino*.
 - **Indicatore di Stato della Connessione in Tempo Reale:** Badge dinamico nella barra superiore che mostra costantemente lo stato operativo della connessione: *Live* (verde), *Connessione in corso* (arancione/pulsante) o *Mancante/Disconnesso* (rosso) con riconnessione automatica in background.
 - **Card e Locandine Perfettamente Proporzionate & Uniformi:** Dimensioni rigorosamente uniformi e bilanciate in stile cinema/Netflix su tutte le sezioni (Home, Ricerca, Preferiti), eliminando qualsiasi disparità di altezza o larghezza tra i titoli.
-- **Completamente Responsive:** Layout ottimizzato per l'uso da smartphone, tablet, computer e browser per Smart TV. Sui display mobili le card non vengono tagliate sui bordi e garantiscono uno scroll orizzontale tattile perfetto.
+- **Completamente Responsive:** Layout ottimizzato per l'uso da smartphone, tablet, computer e browser per Smart TV. Sui display mobili le card non vengono tagliate sui bordi e garantiscono uno scroll orizzontale tattile fluido.
 - **DNS Cache In-Memory:** Cache interna ad alta velocità che elimina i ritardi di risoluzione DNS tipici dei container Docker su Windows e Linux.
 
 ---
