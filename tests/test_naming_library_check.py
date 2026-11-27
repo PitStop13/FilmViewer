@@ -68,34 +68,17 @@ def test_episode_paths_are_unchanged(kwargs, expected):
         "/lib", *expected.split("/"))
 
 
-@pytest.mark.parametrize(
-    "kwargs, expected",
-    [
-        ({"anime_name": "Naruto", "episode_number": "12", "year": "2002"},
-         "Naruto (2002)/Season 01/Naruto S01E12.mp4"),
-        ({"anime_name": "Akira", "episode_number": "1", "anime_type": "movie",
-          "year": "1988"}, "Akira (1988)/Akira.mp4"),
-    ],
-)
-def test_anime_paths_are_unchanged(kwargs, expected):
-    assert paths.anime_path("/lib", **kwargs, container="mp4") == os.path.join(
-        "/lib", *expected.split("/"))
-
-
 def test_the_default_container_decides_the_extension():
     """The one thing the anchors above deliberately stop asserting."""
     assert paths.film_path("/lib", "Blade Runner", "1982").endswith(".mkv")
     assert paths.episode_path("/lib", "Dark", 1, "7", "2017").endswith(".mkv")
-    assert paths.anime_path("/lib", "Naruto", "12", year="2002").endswith(".mkv")
 
 
 def test_the_legacy_templates_produce_the_same_paths_as_the_defaults():
     """The library-check fallback is worthless if these two ever disagree."""
-    for path_fn, args in (
-        (paths.film_path, ("/lib", "Blade Runner", "1982")),
-        (paths.anime_path, ("/lib", "Naruto", "12")),
-    ):
-        assert path_fn(*args) == path_fn(*args, templates=naming.LEGACY_TEMPLATES)
+    assert paths.film_path("/lib", "Blade Runner", "1982") == paths.film_path(
+        "/lib", "Blade Runner", "1982", templates=naming.LEGACY_TEMPLATES
+    )
 
     assert paths.episode_path("/lib", "Dark", 1, "7", "2017") == paths.episode_path(
         "/lib", "Dark", 1, "7", "2017", templates=naming.LEGACY_TEMPLATES
@@ -430,11 +413,3 @@ def test_an_unknown_slot_in_a_preview_is_ignored(client, admin):
         "templates": {"nonsense": "{title}"},
     }).json()
     assert body["slots"] == {}
-
-
-def test_an_anime_series_joins_its_folder_too(library):
-    _write(str(library / "Naruto (2010)" / "Season 01" / "Naruto S01E01.mkv"))
-    request = _request(source="animeunity", media_type="anime", external_id="5",
-                       title="Naruto", year="2002", season=None, episode_number="2",
-                       anime_type="tv")
-    assert "Naruto (2010)" in resolver.destination_path(request)

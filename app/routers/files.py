@@ -24,9 +24,44 @@ CAN_VIEW = [Depends(require(Permission.VIEW_LIBRARY))]
 CAN_MANAGE = [Depends(require(Permission.MANAGE_FILES))]
 
 
-def _safe_path(rel_path: str) -> Path:
-    """Resolve path and ensure it's inside VIDEOS_DIR (prevent traversal)."""
-    base = VIDEOS_DIR.resolve()
+def _configured_roots() -> list[dict]:
+    """Return browsable roots: default VIDEOS_DIR plus configured film/tv libraries."""
+    roots: list[dict] = [
+        {"id": "videos", "label": "Download", "path": VIDEOS_DIR.resolve(), "exists": VIDEOS_DIR.exists()}
+    ]
+    seen_ids = {"videos"}
+    for lib in _read_data().get("libraries", []):
+        lib_type = lib.get("type", "")
+        raw_path = (lib.get("path") or "").strip()
+        if not raw_path or lib_type not in ("film", "tv") or lib_type in seen_ids:
+            continue
+        p = Path(raw_path)
+        roots.append({
+            "id": lib_type,
+            "label": _TYPE_LABELS.get(lib_type, lib_type),
+            "path": p.resolve(),
+            "exists": p.exists(),
+        })
+        seen_ids.add(lib_type)
+    return roots
+
+
+def _root_base(root: str | None = None) -> Path:
+    """Resolve root key ('videos' | 'film' | 'tv') to its base Path."""
+    key = (root or "videos").strip().lower()
+    if key == "videos":
+        return VIDEOS_DIR.resolve()
+    if key in ("film", "tv"):
+        for lib in _read_data().get("libraries", []):
+            if lib.get("type") == key and lib.get("path"):
+                return Path(lib["path"]).resolve()
+        raise HTTPException(status_code=404, detail=f"Libreria '{key}' non configurata")
+    raise HTTPException(status_code=400, detail="Root non valida")
+
+
+def _safe_path(rel_path: str, root: str | None = None) -> Path:
+    """Resolve path and ensure it's inside the chosen root (prevent traversal)."""
+    base = _root_base(root)
     target = (base / rel_path).resolve()
     if not target.is_relative_to(base):
         raise HTTPException(status_code=400, detail="Invalid path")
@@ -35,9 +70,9 @@ def _safe_path(rel_path: str) -> Path:
     return target
 
 
-def _safe_path_strict(rel_path: str) -> Path:
+def _safe_path_strict(rel_path: str, root: str | None = None) -> Path:
     """Like _safe_path but raises ValueError/FileNotFoundError instead of HTTPException."""
-    base = VIDEOS_DIR.resolve()
+    base = _root_base(root)
     target = (base / rel_path).resolve()
     if not target.is_relative_to(base):
         raise ValueError("Invalid path")
@@ -149,7 +184,7 @@ def _build_library_tree(directory: Path, depth: int = 0, max_depth: int = 3) -> 
 
 
 _DEFAULT_EXCLUDED = {"images", "snippets", "lost+found"}
-_TYPE_LABELS = {"film": "Film", "tv": "Serie TV", "anime": "Anime"}
+_TYPE_LABELS = {"film": "Film", "tv": "Serie TV"}
 
 
 def _search_tree(directory: Path, base: Path, query: str, excluded: set) -> list[dict]:
@@ -181,22 +216,68 @@ def _search_tree(directory: Path, base: Path, query: str, excluded: set) -> list
     return results
 
 
+def _dir_tree(directory: Path, base: Path, excluded: set, depth: int = 0, max_depth: int = 6) -> list[dict]:
+    """List subdirectories recursively for visual Move folder-picker modal."""
+    if depth >= max_depth:
+        return []
+    entries = []
+    try:
+        for item in sorted(directory.iterdir()):
+            if item.name in excluded or item.name.startswith("."):
+                continue
+            if item.is_dir():
+                entries.append({
+                    "name": item.name,
+                    "path": str(item.relative_to(base)),
+                    "children": _dir_tree(item, base, excluded, depth + 1, max_depth),
+                })
+    except PermissionError:
+        pass
+    return entries
+
+
+@router.get("/roots", dependencies=CAN_VIEW)
+async def list_roots():
+    return [
+        {"id": r["id"], "label": r["label"], "path": str(r["path"]), "exists": r["exists"]}
+        for r in _configured_roots()
+    ]
+
+
+@router.get("/folders", dependencies=CAN_VIEW)
+async def list_folders():
+    excluded = _DEFAULT_EXCLUDED | set(_read_data().get("excluded_folders", []))
+    out = []
+    for r in _configured_roots():
+        base = r["path"]
+        dirs = (await asyncio.to_thread(_dir_tree, base, base, excluded)) if base.exists() else []
+        out.append({
+            "id": r["id"],
+            "label": r["label"],
+            "exists": base.exists(),
+            "dirs": dirs,
+        })
+    return out
+
+
 @router.get("/search", dependencies=CAN_VIEW)
-async def search_files(q: str):
+async def search_files(q: str, root: str | None = None):
     if not q or len(q.strip()) < 2:
         raise HTTPException(status_code=400, detail="Query troppo corta (min 2 caratteri)")
-    if not VIDEOS_DIR.exists():
+    base = _root_base(root)
+    if not base.exists():
         return []
     excluded = _DEFAULT_EXCLUDED | set(_read_data().get("excluded_folders", []))
-    return await asyncio.to_thread(_search_tree, VIDEOS_DIR, VIDEOS_DIR, q.strip().lower(), excluded)
+    return await asyncio.to_thread(_search_tree, base, base, q.strip().lower(), excluded)
 
 
 @router.get("", dependencies=CAN_VIEW)
-async def list_files():
-    if not VIDEOS_DIR.exists():
+async def list_files(root: str | None = None):
+    base = _root_base(root)
+    if not base.exists():
         return []
     excluded = _DEFAULT_EXCLUDED | set(_read_data().get("excluded_folders", []))
-    return await asyncio.to_thread(_build_tree, VIDEOS_DIR, VIDEOS_DIR, excluded)
+    return await asyncio.to_thread(_build_tree, base, base, excluded)
 
 
 @router.get("/library-tree", dependencies=CAN_VIEW)
@@ -217,8 +298,8 @@ async def list_library_tree():
 
 
 @router.get("/stream/{file_path:path}", dependencies=CAN_VIEW)
-def stream_file(file_path: str):
-    target = _safe_path(file_path)
+def stream_file(file_path: str, root: str | None = None):
+    target = _safe_path(file_path, root=root)
     # Derived from the extension: everything used to be announced as video/mp4,
     # which was already wrong for the MKVs the downloader produced and would be
     # wrong half the time now that the container is a setting.
@@ -229,9 +310,27 @@ def stream_file(file_path: str):
     )
 
 
+@router.get("/stream-mp4/{file_path:path}", dependencies=CAN_VIEW)
+async def stream_file_mp4(file_path: str, root: str | None = None):
+    """Stream file as MP4 (on-demand FFmpeg -c copy remux from MKV for iOS/Safari)."""
+    from app.core import remux
+
+    target = _safe_path(file_path, root=root)
+    try:
+        mp4_path = await asyncio.to_thread(remux.ensure_mp4_for_playback, target)
+    except Exception as exc:
+        logger.exception("Failed to remux %s", target)
+        raise HTTPException(status_code=500, detail=f"Remux video fallito: {exc}")
+    return FileResponse(
+        path=str(mp4_path),
+        media_type="video/mp4",
+        headers={"Content-Disposition": "inline"},
+    )
+
+
 @router.get("/download/{file_path:path}", dependencies=CAN_VIEW)
-def download_file(file_path: str):
-    target = _safe_path(file_path)
+def download_file(file_path: str, root: str | None = None):
+    target = _safe_path(file_path, root=root)
     return FileResponse(
         path=str(target),
         media_type=container.mime_for(target),
@@ -242,7 +341,9 @@ def download_file(file_path: str):
 
 class MoveRequest(BaseModel):
     path: str
-    dest_dir_path: str | None = None  # destination dir relative to VIDEOS_DIR (empty = root)
+    root: str | None = None
+    dest_dir_path: str | None = None  # destination dir relative to dest_root/root (empty = root)
+    dest_root: str | None = None
     dest_abs_path: str | None = None  # destination absolute path in a library
     library_name: str | None = None   # legacy
 
@@ -250,25 +351,28 @@ class MoveRequest(BaseModel):
 class BatchMoveRequest(BaseModel):
     paths: list[str]
     dest_dir_path: str
+    root: str | None = None
+    dest_root: str | None = None
 
 
 class BatchDeleteRequest(BaseModel):
     paths: list[str]
+    root: str | None = None
 
 
 class RenameRequest(BaseModel):
     path: str
     new_name: str
+    root: str | None = None
 
 
 @router.post("/move", dependencies=CAN_MANAGE)
 async def move_to_library(body: MoveRequest):
     data = _read_data()
-    source = _safe_path(body.path)
+    source = _safe_path(body.path, root=body.root)
 
     if body.dest_dir_path is not None:
-        # Move within VIDEOS_DIR
-        base = VIDEOS_DIR.resolve()
+        base = _root_base(body.dest_root or body.root)
         dest_dir = (base / body.dest_dir_path).resolve() if body.dest_dir_path else base
         if not dest_dir.is_relative_to(base) and dest_dir != base:
             raise HTTPException(status_code=400, detail="Destinazione non valida")
@@ -294,7 +398,7 @@ async def move_to_library(body: MoveRequest):
         dest_dir_root = Path(lib_map[body.library_name])
         if not dest_dir_root.exists():
             raise HTTPException(status_code=400, detail=f"Il percorso della libreria non esiste: {dest_dir_root}")
-        rel = source.relative_to(VIDEOS_DIR.resolve())
+        rel = source.relative_to(_root_base(body.root))
         dest = dest_dir_root / rel
     else:
         raise HTTPException(status_code=400, detail="Specificare dest_dir_path, dest_abs_path o library_name")
@@ -320,23 +424,29 @@ def _delete_sync(target: Path):
 
 
 @router.delete("/delete/{file_path:path}", status_code=204, dependencies=CAN_MANAGE)
-async def delete_path(file_path: str):
-    target = _safe_path(file_path)
+async def delete_path(file_path: str, root: str | None = None):
+    target = _safe_path(file_path, root=root)
     await asyncio.to_thread(_delete_sync, target)
 
 
-def _batch_move_sync(paths: list[str], dest_dir_path: str) -> list[dict]:
-    """Move multiple paths within VIDEOS_DIR (blocking, runs in thread)."""
-    base = VIDEOS_DIR.resolve()
-    dest_dir = (base / dest_dir_path).resolve() if dest_dir_path else base
+def _batch_move_sync(
+    paths: list[str],
+    dest_dir_path: str,
+    root: str | None = None,
+    dest_root: str | None = None,
+) -> list[dict]:
+    """Move multiple paths within/between configured roots (blocking, runs in thread)."""
+    src_base = _root_base(root)
+    dst_base = _root_base(dest_root or root)
+    dest_dir = (dst_base / dest_dir_path).resolve() if dest_dir_path else dst_base
     results = []
     for p in paths:
         try:
-            source = (base / p).resolve()
-            if not source.is_relative_to(base) or not source.exists():
+            source = (src_base / p).resolve()
+            if not source.is_relative_to(src_base) or not source.exists():
                 results.append({"path": p, "ok": False, "error": "File non trovato"})
                 continue
-            if not dest_dir.is_relative_to(base) and dest_dir != base:
+            if not dest_dir.is_relative_to(dst_base) and dest_dir != dst_base:
                 results.append({"path": p, "ok": False, "error": "Destinazione non valida"})
                 continue
             if source.is_dir():
@@ -359,16 +469,18 @@ def _batch_move_sync(paths: list[str], dest_dir_path: str) -> list[dict]:
 async def batch_move(body: BatchMoveRequest):
     if not body.paths:
         raise HTTPException(status_code=400, detail="Nessun file selezionato")
-    results = await asyncio.to_thread(_batch_move_sync, body.paths, body.dest_dir_path)
+    results = await asyncio.to_thread(
+        _batch_move_sync, body.paths, body.dest_dir_path, body.root, body.dest_root
+    )
     return {"results": results}
 
 
-def _batch_delete_sync(paths: list[str]) -> list[dict]:
-    """Delete multiple paths within VIDEOS_DIR (blocking, runs in thread)."""
+def _batch_delete_sync(paths: list[str], root: str | None = None) -> list[dict]:
+    """Delete multiple paths within chosen root (blocking, runs in thread)."""
     results = []
     for p in paths:
         try:
-            target = _safe_path_strict(p)
+            target = _safe_path_strict(p, root=root)
             _delete_sync(target)
             results.append({"path": p, "ok": True})
         except (ValueError, FileNotFoundError) as e:
@@ -382,7 +494,8 @@ def _batch_delete_sync(paths: list[str]) -> list[dict]:
 async def rename_path(body: RenameRequest):
     if not body.new_name or '/' in body.new_name or '\\' in body.new_name or body.new_name in ('.', '..') or '\x00' in body.new_name:
         raise HTTPException(status_code=400, detail="Nome non valido")
-    source = _safe_path(body.path)
+    source = _safe_path(body.path, root=body.root)
+    base = _root_base(body.root)
     dest = source.parent / body.new_name
     if dest.exists():
         raise HTTPException(status_code=409, detail=f"'{body.new_name}' esiste già")
@@ -390,12 +503,12 @@ async def rename_path(body: RenameRequest):
         await asyncio.to_thread(source.rename, dest)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Rinomina fallita: {e}")
-    return {"renamed_to": str(dest.relative_to(VIDEOS_DIR.resolve()))}
+    return {"renamed_to": str(dest.relative_to(base))}
 
 
 @router.post("/delete-batch", dependencies=CAN_MANAGE)
 async def batch_delete(body: BatchDeleteRequest):
     if not body.paths:
         raise HTTPException(status_code=400, detail="Nessun file selezionato")
-    results = await asyncio.to_thread(_batch_delete_sync, body.paths)
+    results = await asyncio.to_thread(_batch_delete_sync, body.paths, body.root)
     return {"results": results}

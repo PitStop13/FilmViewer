@@ -47,6 +47,8 @@ OPEN_MODE_USER = models.User(
 PUBLIC_PATHS = {
     "/login",
     "/favicon.ico",
+    "/manifest.webmanifest",
+    "/sw.js",
     "/api/auth/status",
     "/api/auth/setup",
     "/api/auth/login",

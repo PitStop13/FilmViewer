@@ -115,7 +115,7 @@ def dismiss_domain_candidate():
 
 
 class LibraryItem(BaseModel):
-    type: Literal["film", "tv", "anime"]
+    type: Literal["film", "tv"]
     path: str
 
 

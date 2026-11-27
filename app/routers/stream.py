@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import logging
 import os
 import re
@@ -78,21 +79,62 @@ def _prefetch_key_bg(token: str, json_win_video, json_win_param, embed_referer: 
 
 
 
+def _register_allowed_host(session: dict, url: str) -> None:
+    if not url:
+        return
+    try:
+        host = (urlparse(url).hostname or "").lower().strip(".")
+    except Exception:
+        return
+    if not host:
+        return
+    try:
+        addr = ipaddress.ip_address(host)
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or addr.is_unspecified:
+            return
+    except ValueError:
+        pass
+    session.setdefault("allowed_hosts", set()).add(host)
+
+
+def _validate_stream_uri(url: str, session: dict) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise HTTPException(status_code=400, detail="URL stream non valido")
+    host = parsed.hostname.lower().strip(".")
+    if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal", ".localhost", ".lan")):
+        raise HTTPException(status_code=400, detail="Host stream non consentito")
+    try:
+        addr = ipaddress.ip_address(host)
+        if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or addr.is_unspecified:
+            raise HTTPException(status_code=400, detail="Indirizzo stream non consentito")
+    except ValueError:
+        pass
+    allowed = session.get("allowed_hosts") or set()
+    if not any(host == h or host.endswith("." + h) for h in allowed):
+        raise HTTPException(status_code=400, detail="Host stream non autorizzato per questa sessione")
+    return url
+
+
 def _create_stream_session(m3u8_url: str, referer: str, key_hex: Optional[str], meta: dict) -> str:
     token = uuid.uuid4().hex
     now = time.time()
+    session_data = {
+        "m3u8_url": m3u8_url,
+        "referer": referer,
+        "key_hex": key_hex,
+        "meta": meta,
+        "allowed_hosts": set(),
+        "created_at": now,
+        "expires_at": now + _STREAM_TTL,
+    }
+    _register_allowed_host(session_data, m3u8_url)
+    _register_allowed_host(session_data, referer)
     with _STREAM_SESSIONS_LOCK:
         expired = [k for k, v in _STREAM_SESSIONS.items() if v.get("expires_at", 0) < now]
         for k in expired:
             _STREAM_SESSIONS.pop(k, None)
-        _STREAM_SESSIONS[token] = {
-            "m3u8_url": m3u8_url,
-            "referer": referer,
-            "key_hex": key_hex,
-            "meta": meta,
-            "created_at": now,
-            "expires_at": now + _STREAM_TTL,
-        }
+        _STREAM_SESSIONS[token] = session_data
     return token
 
 
@@ -317,7 +359,7 @@ async def prepare_stream(req: StreamPrepareRequest, request: Request):
             })
             _prefetch_key_bg(token, json_win_video, json_win_param, embed_referer)
             return token, None, None, None
-        elif c_type in ("tv", "series", "anime"):
+        elif c_type in ("tv", "series"):
             episode_id = req.episode_id
             episode_num = req.episode_number
             resolved_title = None
@@ -334,7 +376,7 @@ async def prepare_stream(req: StreamPrepareRequest, request: Request):
                             cw
                             for cw in cw_list
                             if str(cw.get("content_id")) == str(req.id)
-                            and cw.get("content_type") in ("tv", "series", "anime")
+                            and cw.get("content_type") in ("tv", "series")
                         ),
                         None,
                     )
@@ -484,6 +526,7 @@ async def get_master_playlist(token: str):
     def _sub_media_uri(match):
         rel_uri = match.group(1)
         abs_uri = _make_abs_url(final_url, rel_uri)
+        _register_allowed_host(session, abs_uri)
         proxy_uri = f"/api/stream/hls/{token}/variant.m3u8?uri={quote_plus(abs_uri)}"
         return f'URI="{proxy_uri}"'
 
@@ -494,6 +537,7 @@ async def get_master_playlist(token: str):
         line_s = line.strip()
         if line_s and not line_s.startswith("#"):
             abs_uri = _make_abs_url(final_url, line_s)
+            _register_allowed_host(session, abs_uri)
             proxy_uri = f"/api/stream/hls/{token}/variant.m3u8?uri={quote_plus(abs_uri)}"
             lines.append(proxy_uri)
         else:
@@ -518,7 +562,7 @@ async def get_variant_playlist(token: str, uri: str = Query(...)):
     if not session:
         raise HTTPException(status_code=404, detail="Sessione di streaming non trovata o scaduta")
 
-    abs_playlist_url = unquote_plus(uri)
+    abs_playlist_url = _validate_stream_uri(unquote_plus(uri), session)
 
     variant_cache = session.setdefault("variant_cache", {})
     if abs_playlist_url in variant_cache:
@@ -554,6 +598,7 @@ async def get_variant_playlist(token: str, uri: str = Query(...)):
         line_s = line.strip()
         if line_s and not line_s.startswith("#"):
             abs_seg = _make_abs_url(final_url, line_s)
+            _register_allowed_host(session, abs_seg)
             proxy_seg = f"/api/stream/hls/{token}/segment.ts?uri={quote_plus(abs_seg)}"
             lines.append(proxy_seg)
         else:
@@ -627,9 +672,7 @@ async def get_stream_segment(token: str, uri: str = Query(...)):
     if not session:
         raise HTTPException(status_code=404, detail="Sessione di streaming non trovata o scaduta")
 
-    abs_seg_url = unquote_plus(uri)
-    if not (abs_seg_url.startswith("http://") or abs_seg_url.startswith("https://")):
-        raise HTTPException(status_code=400, detail="URL segmento non valido")
+    abs_seg_url = _validate_stream_uri(unquote_plus(uri), session)
 
     now = time.time()
     with _SEGMENT_CACHE_LOCK:

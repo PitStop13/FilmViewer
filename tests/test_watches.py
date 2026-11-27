@@ -287,40 +287,25 @@ def test_an_unchanged_series_creates_nothing(client, panel):
     assert request_models.list_all() == []
 
 
-def test_anime_are_followed_the_same_way(client, panel, stub_jobs):
-    ann = _user("ann", Permission.REQUEST | Permission.DOWNLOAD)
-    csrf = _login(client, ann)
-    watch_id = _follow(client, csrf, ANIME_BODY).json()["id"]
-    assert watch_models.seen_keys(watch_id) == {"E1", "E2", "E3"}
-
-    panel.anime_episodes.append({"id": 804, "number": "4"})
-    poller.run_poll_cycle()
-
-    created = request_models.list_all()[0]
-    assert created.media_type == "anime"
-    assert created.episode_number == "4"
-    assert created.status == request_models.DOWNLOADING
-
-
 def test_one_broken_series_does_not_stop_the_others(client, panel, monkeypatch):
     bob = _user("bob", Permission.REQUEST)
     csrf = _login(client, bob)
     _follow(client, csrf)
-    _follow(client, csrf, ANIME_BODY)
-    panel.anime_episodes.append({"id": 804, "number": "4"})
+    _follow(client, csrf, {**TV_BODY, "external_id": "55", "title": "Other Series", "slug": "other"})
+    panel.episodes.append({"id": 904, "n": "4", "name": "Episodio 4"})
 
     real = poller.current_episodes
 
-    def explode_on_tv(watch):
-        if watch.media_type == "tv":
+    def explode_on_first(watch):
+        if watch.external_id == TV_BODY["external_id"]:
             raise RuntimeError("fonte irraggiungibile")
         return real(watch)
 
-    monkeypatch.setattr(poller, "current_episodes", explode_on_tv)
+    monkeypatch.setattr(poller, "current_episodes", explode_on_first)
     result = poller.run_poll_cycle()
 
     assert result["watches"] == 2
-    assert [r.media_type for r in request_models.list_all()] == ["anime"]
+    assert [r.external_id for r in request_models.list_all()] == ["55"]
 
 
 # ── Checking a watch by hand ───────────────────────────────────────────────────

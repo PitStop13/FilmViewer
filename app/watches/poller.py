@@ -47,14 +47,6 @@ def current_episodes(watch: models.Watch) -> list[tuple[str, dict]]:
     The full season list is re-fetched each cycle instead of remembering how many
     seasons there were, so a brand-new season is picked up with no special case.
     """
-    if watch.media_type == models.ANIME:
-        from app.core import animeunity
-
-        return [
-            (episode_key(models.ANIME, None, ep["number"]), {"number": ep["number"], **ep})
-            for ep in animeunity.get_episodes(watch.external_id)
-        ]
-
     from app.core.page import get_domain_version
     from app.core.tv import get_info_season, get_info_tv, get_token
 
@@ -80,27 +72,19 @@ def available_tracks(watch: models.Watch) -> dict:
     a watch is about the episodes still to come, and tracks change over a
     series' life — a dub arriving from season 3 on, subtitles dropped later.
     """
-    if watch.media_type == models.ANIME:
-        from app.core import animeunity
+    from app.core.page import get_domain_version
+    from app.core.tv import get_episode_languages, get_info_season, get_info_tv, get_token
 
-        episodes = animeunity.get_episodes(watch.external_id)
-        if not episodes:
-            raise RuntimeError("nessun episodio letto dalla fonte")
-        langs = animeunity.get_episode_languages(episodes[-1]["id"])
-    else:
-        from app.core.page import get_domain_version
-        from app.core.tv import get_episode_languages, get_info_season, get_info_tv, get_token
-
-        tv_id = int(watch.external_id)
-        domain = resolver.current_domain()
-        version = get_domain_version(domain) or ""
-        token = get_token(tv_id, domain)
-        seasons = get_info_tv(tv_id, watch.slug or "", version, domain) or 0
-        episodes = get_info_season(tv_id, watch.slug or "", domain, version, token, seasons) \
-            if seasons else []
-        if not episodes:
-            raise RuntimeError("nessun episodio letto dalla fonte")
-        langs = get_episode_languages(tv_id, episodes[-1]["id"], domain, token)
+    tv_id = int(watch.external_id)
+    domain = resolver.current_domain()
+    version = get_domain_version(domain) or ""
+    token = get_token(tv_id, domain)
+    seasons = get_info_tv(tv_id, watch.slug or "", version, domain) or 0
+    episodes = get_info_season(tv_id, watch.slug or "", domain, version, token, seasons) \
+        if seasons else []
+    if not episodes:
+        raise RuntimeError("nessun episodio letto dalla fonte")
+    langs = get_episode_languages(tv_id, episodes[-1]["id"], domain, token)
     # The playlist lists a language once per rendition; the choice is per language.
     return {
         "audio": list(dict.fromkeys(langs.get("audio") or [])),
@@ -117,7 +101,7 @@ def _draft_request(watch: models.Watch, season, episode_number) -> request_model
         id=0,
         content_key="",
         source=watch.source,
-        media_type=resolver.ANIME if watch.media_type == models.ANIME else resolver.EPISODE,
+        media_type=resolver.EPISODE,
         external_id=watch.external_id,
         slug=watch.slug,
         title=watch.title,
@@ -179,18 +163,6 @@ def _submit_direct(watch: models.Watch, season, number) -> str:
         user_id=None,
     )
 
-    if watch.media_type == models.ANIME:
-        from app.core import animeunity
-
-        wanted = str(number)
-        for episode in animeunity.get_episodes(watch.external_id):
-            if str(episode.get("number")) == wanted:
-                return job_manager.submit_anime_episode(
-                    watch.external_id, episode, watch.title,
-                    anime_type=watch.anime_type or "tv", **common,
-                )
-        raise RuntimeError(f"episodio {wanted} non più presente su AnimeUnity")
-
     from app.core.page import get_domain_version
     from app.core.tv import get_info_season, get_token
 
@@ -209,8 +181,8 @@ def _submit_direct(watch: models.Watch, season, number) -> str:
 
 def process_episode(watch: models.Watch, key: str, episode: dict) -> str:
     """Handle one not-yet-seen episode. Returns what was done, for the log."""
-    season = episode.get("season") if watch.media_type == models.TV else None
-    number = episode.get("n") if watch.media_type == models.TV else episode.get("number")
+    season = episode.get("season")
+    number = episode.get("n")
 
     draft = _draft_request(watch, season, number)
     try:

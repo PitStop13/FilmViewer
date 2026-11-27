@@ -129,6 +129,9 @@ VALID_THEMES = {
 
 # ── Users ──────────────────────────────────────────────────────────────────────
 
+MAX_FAILED_LOGIN_ATTEMPTS = 10
+
+
 @dataclass(frozen=True)
 class User:
     id: int
@@ -143,10 +146,15 @@ class User:
     parental_control: str = "adult"
     password_hash: str | None = None
     theme: str = "default"
+    failed_login_attempts: int = 0
 
     @property
     def is_admin(self) -> bool:
         return bool(self.is_jellyfin_admin or (self.permissions & perms.Permission.MANAGE_SETTINGS != 0))
+
+    @property
+    def is_locked(self) -> bool:
+        return bool(not self.enabled and not self.is_admin and self.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS)
 
     @property
     def permission_names(self) -> list[str]:
@@ -166,6 +174,8 @@ class User:
             "parental_control": self.parental_control,
             "theme": self.theme,
             "enabled": self.enabled,
+            "failed_login_attempts": self.failed_login_attempts,
+            "is_locked": self.is_locked,
             "created_at": self.created_at,
             "last_login_at": self.last_login_at,
         }
@@ -175,6 +185,7 @@ def _row_to_user(row: sqlite3.Row) -> User:
     parental_control = "adult"
     password_hash = None
     theme = "default"
+    failed_login_attempts = 0
     try:
         parental_control = row["parental_control"] or "adult"
     except (IndexError, KeyError):
@@ -186,6 +197,10 @@ def _row_to_user(row: sqlite3.Row) -> User:
     try:
         theme = row["theme"] or "default"
     except (IndexError, KeyError):
+        pass
+    try:
+        failed_login_attempts = int(row["failed_login_attempts"] or 0)
+    except (IndexError, KeyError, TypeError, ValueError):
         pass
 
     return User(
@@ -201,6 +216,7 @@ def _row_to_user(row: sqlite3.Row) -> User:
         parental_control=parental_control,
         password_hash=password_hash,
         theme=theme,
+        failed_login_attempts=failed_login_attempts,
     )
 
 
@@ -334,6 +350,7 @@ def update_local_user(
     if password is not None and password.strip():
         updates.append("password_hash = ?")
         params.append(hash_password(password.strip()))
+        updates.append("failed_login_attempts = 0")
 
     if parental_control is not None:
         prof = parental_control.strip().lower()
@@ -355,16 +372,18 @@ def update_local_user(
         if is_admin:
             updates.append("permissions = ?")
             params.append(int(perms.ALL_PERMISSIONS))
+            updates.append("failed_login_attempts = 0")
         else:
             updates.append("permissions = ?")
             params.append(int(perms.DEFAULT_PERMISSIONS))
-
 
     if enabled is not None:
         if not enabled and user.is_admin and count_admins() <= 1:
             raise ValueError("Non è possibile disabilitare l'ultimo amministratore attivo")
         updates.append("enabled = ?")
         params.append(int(enabled))
+        if enabled:
+            updates.append("failed_login_attempts = 0")
 
     if updates:
         params.append(user_id)
@@ -374,6 +393,39 @@ def update_local_user(
                 conn.execute("DELETE FROM jf_session WHERE user_id = ?", (user_id,))
 
     return get_user(user_id)
+
+
+def record_failed_login(user_id: int) -> tuple[int, bool]:
+    """Increment failed login attempts for a non-admin user; disable at MAX_FAILED_LOGIN_ATTEMPTS."""
+    with db.tx() as conn:
+        row = conn.execute(
+            "SELECT failed_login_attempts, is_jellyfin_admin, permissions FROM jf_user WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not row:
+            return 0, False
+        is_adm = bool(row["is_jellyfin_admin"]) or (int(row["permissions"]) & int(perms.Permission.MANAGE_SETTINGS) != 0)
+        if is_adm:
+            return 0, False
+        attempts = int(row["failed_login_attempts"] or 0) + 1
+        locked = attempts >= MAX_FAILED_LOGIN_ATTEMPTS
+        if locked:
+            conn.execute(
+                "UPDATE jf_user SET failed_login_attempts = ?, enabled = 0 WHERE id = ?",
+                (attempts, user_id),
+            )
+            conn.execute("DELETE FROM jf_session WHERE user_id = ?", (user_id,))
+        else:
+            conn.execute(
+                "UPDATE jf_user SET failed_login_attempts = ? WHERE id = ?",
+                (attempts, user_id),
+            )
+    return attempts, locked
+
+
+def reset_failed_login(user_id: int) -> None:
+    with db.tx() as conn:
+        conn.execute("UPDATE jf_user SET failed_login_attempts = 0 WHERE id = ?", (user_id,))
 
 
 def update_user_theme(user_id: int, theme: str) -> str:

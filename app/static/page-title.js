@@ -854,7 +854,7 @@ async function prepareNextEpisode(opts) {
 
   if (!opts) return;
   const cType = (opts.type || '').toLowerCase();
-  if (cType !== 'tv' && cType !== 'series' && cType !== 'anime') return;
+  if (cType !== 'tv' && cType !== 'series') return;
 
   const seriesId = String(opts.id);
   const curSeason = parseInt(opts.seasonNumber || 1, 10);
@@ -1262,8 +1262,16 @@ async function openStreamPlayer(opts) {
     }
 
     updateStreamPlayerFullscreenHeader(opts, res);
+    if (typeof updatePlayerMediaSession === 'function') {
+      const subText = subEl ? subEl.textContent : '';
+      updatePlayerMediaSession(videoEl, {
+        title: opts.title || 'Streaming',
+        subtitle: subText,
+        poster: opts.poster || '',
+      });
+    }
 
-    if (opts.type === 'tv' || opts.type === 'series' || opts.type === 'anime') {
+    if (opts.type === 'tv' || opts.type === 'series') {
       prepareNextEpisode(_currentStreamTracking || opts);
     }
 
@@ -1428,7 +1436,31 @@ async function openStreamPlayer(opts) {
       });
     } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
       videoEl.src = masterUrl;
+      const syncNativeAudioTracks = () => {
+        const tracks = videoEl.audioTracks;
+        if (!audioContainer || !audioMenu || !tracks || tracks.length <= 1) return;
+        audioContainer.style.display = 'block';
+        audioMenu.innerHTML = '';
+        for (let i = 0; i < tracks.length; i++) {
+          const track = tracks[i];
+          const trackName = track.label || track.language || `Traccia ${i + 1}`;
+          if (track.enabled && audioLabel) audioLabel.textContent = trackName;
+          const li = document.createElement('li');
+          li.innerHTML = `<button class="dropdown-item ${track.enabled ? 'active' : ''}" type="button"><i class="ti ti-volume me-1 text-muted"></i>${escapeHtml(trackName)}</button>`;
+          li.querySelector('button').addEventListener('click', () => {
+            for (let j = 0; j < tracks.length; j++) tracks[j].enabled = (j === i);
+            if (audioLabel) audioLabel.textContent = trackName;
+            audioMenu.querySelectorAll('.dropdown-item').forEach(el => el.classList.remove('active'));
+            li.querySelector('button').classList.add('active');
+          });
+          audioMenu.appendChild(li);
+        }
+      };
+      if (videoEl.audioTracks && videoEl.audioTracks.addEventListener) {
+        videoEl.audioTracks.addEventListener('addtrack', syncNativeAudioTracks);
+      }
       videoEl.addEventListener('loadedmetadata', () => {
+        syncNativeAudioTracks();
         if (opts.startTime && opts.startTime > 0) {
           try { videoEl.currentTime = opts.startTime; } catch (_) {}
         }

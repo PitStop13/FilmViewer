@@ -3,8 +3,15 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <meta name="theme-color" id="meta-theme-color" content="#070A12"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="SC Panel"/>
   <title>SC Panel</title>
   <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}"/>
+  <link rel="apple-touch-icon" href="{{ asset('logo.png') }}"/>
+  <link rel="manifest" href="/manifest.webmanifest"/>
   <link rel="stylesheet" href="{{ asset('vendor/fonts/fonts.css') }}"/>
   <link rel="stylesheet" href="{{ asset('vendor/tabler-1.4.0/tabler.min.css') }}"/>
   <link rel="stylesheet" href="{{ asset('vendor/tabler-icons-3.19.0/tabler-icons.min.css') }}"/>
@@ -30,6 +37,7 @@
 <div class="wrapper">
 
 {% include 'partials/_sidebar.html' %}
+{% include 'partials/_bottom_nav.html' %}
 
   <!-- ── Main ────────────────────────────────────────────────────── -->
   <div class="page-wrapper">

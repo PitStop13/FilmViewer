@@ -319,7 +319,6 @@ function _buildJobCard(j) {
   const phase = _jobPhases[j.job_id] || j.status;
   const isActive = _isUnfinished(j);
   const isMovie = j.type==='film';
-  const isAnimeJob = j.type==='anime';
   const pct = j.progress?.pct||0;
   const barClass = _phaseBar(phase);
   const animated = isActive && j.status!=='queued' ? ' progress-bar-striped progress-bar-animated' : '';
@@ -349,7 +348,7 @@ function _buildJobCard(j) {
   return `<div class="card mb-2 job-card${j.status==='done'?' is-done':''}${j.status==='error'?' is-error':''}${j.status==='cancelled'?' is-cancelled':''}" id="job-card-${j.job_id}" style="border-left:3px solid ${borderColor} !important">
     <div class="card-body py-2 px-3">
       <div class="d-flex align-items-center gap-2">
-        <span class="badge ${isMovie?'bg-blue-lt':isAnimeJob?'bg-purple-lt':'bg-green-lt'} flex-shrink-0">${isMovie?'Film':isAnimeJob?'Anime':'TV'}</span>
+        <span class="badge ${isMovie?'bg-blue-lt':'bg-green-lt'} flex-shrink-0">${isMovie?'Film':'TV'}</span>
         <span class="fw-medium text-truncate flex-1" style="min-width:0" title="${escapeHtml(j.title)}">${escapeHtml(j.title)}</span>
         <span class="badge ${badgeClass} flex-shrink-0" id="job-badge-${j.job_id}">${label}</span>
         <span id="job-fire-${j.job_id}">${fireBtn}</span>

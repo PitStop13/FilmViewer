@@ -41,10 +41,6 @@ SLOT_TOKENS: dict[str, tuple[str, ...]] = {
     "series_folder": _COMMON,
     "season_folder": _COMMON + ("season", "season2"),
     "episode_file": _EPISODE,
-    "anime_folder": _COMMON,
-    "anime_season_folder": _COMMON + ("season", "season2"),
-    "anime_episode_file": _COMMON + ("episode", "episode2"),
-    "anime_movie_file": _COMMON,
 }
 
 # The layout as it has always been. Also the fallback for any slot whose
@@ -56,10 +52,6 @@ DEFAULT_TEMPLATES: dict[str, str] = {
     "series_folder": "{title}[ ({year})]",
     "season_folder": "Season {season2}",
     "episode_file": "{title} S{season2}E{episode2}",
-    "anime_folder": "{title}[ ({year})]",
-    "anime_season_folder": "Season 01",
-    "anime_episode_file": "{title} S01E{episode2}",
-    "anime_movie_file": "{title}",
 }
 
 # Frozen: DEFAULT_TEMPLATES is handed out as a dict and a caller could mutate it.

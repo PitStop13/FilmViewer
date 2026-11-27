@@ -182,7 +182,7 @@ def test_saving_a_host_path_is_rejected(client, admin, posix_host):
     response = client.put(
         "/api/domain/libraries",
         json={
-            "libraries": [{"type": "anime", "path": r"N:\Jellyfin\Anime"}],
+            "libraries": [{"type": "tv", "path": r"N:\Jellyfin\Anime"}],
             "excluded_folders": [],
         },
         headers={"X-CSRF-Token": csrf},
@@ -202,7 +202,7 @@ def test_a_rejected_save_writes_nothing(client, admin, posix_host):
         json={
             "libraries": [
                 {"type": "film", "path": "/media/film"},
-                {"type": "anime", "path": r"N:\Jellyfin\Anime"},
+                {"type": "tv", "path": r"N:\Jellyfin\Anime"},
             ],
             "excluded_folders": [],
         },
@@ -219,7 +219,7 @@ def test_container_paths_still_save(client, admin, posix_host):
     response = client.put(
         "/api/domain/libraries",
         json={
-            "libraries": [{"type": "anime", "path": "/media/anime"}],
+            "libraries": [{"type": "tv", "path": "/media/tv"}],
             "excluded_folders": [],
         },
         headers={"X-CSRF-Token": csrf},

@@ -8,7 +8,7 @@
 // Grammar: #/<page>[/<extra>...][?<k=v&...>]
 //
 //   #/downloads?f=error
-//   #/search?q=dune&src=animeunity&type=tv
+//   #/search?q=dune&type=tv
 //   #/title/tv/1234/nome-serie?s=3
 //   #/settings/nomi
 //

@@ -43,7 +43,7 @@ CAN_SEE_ALL = [Depends(require(Permission.MANAGE_REQUESTS))]
 
 class WatchCreate(BaseModel):
     source: str
-    media_type: str  # tv | anime
+    media_type: str  # tv
     external_id: str
     title: str
     slug: str | None = None
@@ -122,8 +122,8 @@ def watch_status(source: str, media_type: str, external_id: str, http_request: H
 
 @router.post("", status_code=201, dependencies=CAN_FOLLOW)
 async def follow_series(body: WatchCreate, http_request: HttpRequest):
-    if body.media_type not in (models.TV, models.ANIME):
-        raise HTTPException(status_code=400, detail="Si possono seguire solo serie e anime")
+    if body.media_type != models.TV:
+        raise HTTPException(status_code=400, detail="Si possono seguire solo serie TV")
     user_id = acting_user_id(http_request)
 
     watch, created = await asyncio.to_thread(

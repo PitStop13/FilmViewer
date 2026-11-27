@@ -145,8 +145,6 @@ async def get_content_details(
 ) -> dict:
     """Plot, genres, rating, artwork, cast and trailer of a StreamingCommunity title.
 
-    Anime need no call: AnimeUnity search results already carry their details.
-
     Args:
         title_id: The title's id, from search.
         slug: The title's slug, from search.
@@ -400,7 +398,7 @@ async def follow_series(
 
 @mcp_server.tool(annotations=READ_ONLY)
 async def list_followed_series() -> dict:
-    """The series and anime the token owner follows."""
+    """The series the token owner follows."""
     user = _user(*CAN_BROWSE, mode="or")
     return await _call(watches_router.list_my_watches, _request_as(user))
 

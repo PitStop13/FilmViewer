@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from fastapi.requests import Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from app import __version__, config, db, downloads_hooks, downloads_notify, library, writable
 from app.auth import models as auth_models
@@ -134,12 +134,12 @@ async def lifespan(app: FastAPI):
     store = ScheduleStore(SCHEDULE_FILE)
     job_manager.set_schedule_store(store)
     job_manager.load_scheduled_from_store()
+    job_manager.load_from_db()
     job_manager.set_loop(asyncio.get_event_loop())
-    # If no users have been set up yet, ensure auth_mode is 'local' so the
-    # administrator setup screen is presented on first access.
+    # Local authentication is always enforced at server startup (no open mode).
+    auth_models.set_setting(auth_models.SETTING_AUTH_MODE, "local")
     if not auth_models.setup_done():
-        auth_models.set_setting(auth_models.SETTING_AUTH_MODE, "local")
-        logger.info("No local admin found; set auth_mode to local to display initial setup screen.")
+        logger.info("No local admin found; initial setup screen will be shown on /login.")
 
     # Domain watch loop periodically checks streaming host availability and recovery
     domain_task = asyncio.create_task(domain_recovery.domain_watch_loop())
@@ -190,6 +190,23 @@ app.include_router(users_router.router)
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
     return templates.TemplateResponse(request=request, name="index.html")
+
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def pwa_manifest():
+    return FileResponse(
+        STATIC_DIR / "manifest.webmanifest",
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/sw.js", include_in_schema=False)
+def pwa_service_worker():
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/login", response_class=HTMLResponse)

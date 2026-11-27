@@ -44,7 +44,6 @@ function requestTitle(request) {
     const season = String(request.season).padStart(2, '0');
     return `${request.title} S${season}E${request.episode_number}`;
   }
-  if (request.media_type === 'anime') return `${request.title} E${request.episode_number}`;
   return request.title;
 }
 
@@ -52,15 +51,14 @@ function episodeLabel(request) {
   if (request.media_type === 'episode') {
     return `S${String(request.season).padStart(2, '0')}E${String(request.episode_number).padStart(2, '0')}`;
   }
-  if (request.media_type === 'anime') return `E${request.episode_number}`;
   return request.title;
 }
 
-// ── Grouping: episodes/anime of the same show, collapsible ─────────────────────
+// ── Grouping: episodes of the same show, collapsible ───────────────────────────
 //
-// Films are never grouped — each is already a single request. TV episodes and
-// anime episodes that share a source + external id are the same show, whatever
-// season or episode: bundling them is what makes approving 40 episodes at once
+// Films are never grouped — each is already a single request. TV episodes
+// that share a source + external id are the same show, whatever season or
+// episode: bundling them is what makes approving 40 episodes at once
 // readable instead of a wall of identical-looking rows.
 
 function groupKey(r) {
@@ -246,7 +244,7 @@ function renderQueueRow(r, compact = false) {
           <span class="req-dot">·</span>
           <i class="ti ti-calendar"></i> ${fmtDate(r.created_at)}
           ${compact ? '' : `<span class="req-dot">·</span>
-          <span class="text-muted">${escapeHtml(r.source === 'animeunity' ? 'AnimeUnity' : 'StreamingCommunity')}</span>`}
+          <span class="text-muted">StreamingCommunity</span>`}
         </div>
         ${trackBadges(r)}
         ${r.problem ? `<div class="req-problem"><i class="ti ti-alert-circle me-1"></i>${escapeHtml(r.problem)}</div>` : ''}
@@ -672,31 +670,73 @@ async function playMineRequest(id) {
   if (!r) return;
 
   const title = requestTitle(r);
-  const streamUrl = `/api/requests/${r.id}/stream`;
+  const directUrl = `/api/requests/${r.id}/stream`;
+  const mp4Url = `/api/requests/${r.id}/stream-mp4`;
+  const isMkv = (r.output_path || '').toLowerCase().endsWith('.mkv');
+  const preferMp4 = isMkv && typeof isSafariOrIOS === 'function' && isSafariOrIOS();
 
   const titleEl = document.getElementById('player-modal-title');
   if (titleEl) titleEl.textContent = title;
+  const fsTitleEl = document.getElementById('player-fs-title');
+  const fsSubEl = document.getElementById('player-fs-sub');
+  if (fsTitleEl) fsTitleEl.textContent = title;
+  if (fsSubEl) fsSubEl.textContent = r.year ? `${r.year}` : '';
+
   const video = document.getElementById('video-player');
   if (video) {
+    let triedRemux = preferMp4;
+    video.onerror = null;
+    video.onplaying = null;
     video.tabIndex = 0;
-    video.src = streamUrl;
+
+    const fallbackOnline = () => {
+      hideModal('player-modal');
+      if (typeof openStreamPlayer === 'function') {
+        openStreamPlayer({
+          type: r.media_type === 'film' ? 'movie' : 'tv',
+          id: r.external_id,
+          slug: r.slug || '',
+          title: r.title,
+          poster: r.poster,
+          episodeNumber: r.episode_number ? parseInt(r.episode_number) : undefined,
+          seasonNumber: r.season ? parseInt(r.season) : undefined,
+        });
+      }
+    };
+
+    video.onerror = () => {
+      if (!triedRemux) {
+        triedRemux = true;
+        if (typeof showToast === 'function') {
+          showToast('Conversione contenitore per compatibilità iOS/Safari...', 'info');
+        }
+        video.src = mp4Url;
+        video.load();
+        video.play().catch(fallbackOnline);
+      } else {
+        fallbackOnline();
+      }
+    };
+
+    if (typeof updatePlayerMediaSession === 'function') {
+      updatePlayerMediaSession(video, {
+        title,
+        subtitle: r.year ? String(r.year) : 'Libreria',
+        poster: r.poster || '',
+      });
+    }
+
+    video.src = preferMp4 ? mp4Url : directUrl;
     video.load();
     try { video.focus({ preventScroll: true }); } catch (_) {}
     const playPromise = video.play();
     if (playPromise !== undefined) {
       playPromise.catch(err => {
-        console.warn('Direct file playback failed, falling back to online stream player:', err);
-        hideModal('player-modal');
-        if (typeof openStreamPlayer === 'function') {
-          openStreamPlayer({
-            type: r.media_type === 'film' ? 'movie' : 'tv',
-            id: r.external_id,
-            slug: r.slug || '',
-            title: r.title,
-            poster: r.poster,
-            episodeNumber: r.episode_number ? parseInt(r.episode_number) : undefined,
-            seasonNumber: r.season ? parseInt(r.season) : undefined,
-          });
+        if (!triedRemux && err && err.name !== 'AbortError') {
+          triedRemux = true;
+          video.src = mp4Url;
+          video.load();
+          video.play().catch(fallbackOnline);
         }
       });
     }

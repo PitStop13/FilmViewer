@@ -248,15 +248,3 @@ def test_a_long_failure_list_is_capped(manager, delivered):
     markdown = delivered[0]["markdown"]
     assert markdown.count("• S02E") == downloads_notify.MAX_LISTED_FAILURES
     assert "…e altri 5." in markdown
-
-
-def test_an_anime_batch_uses_flat_episode_labels(manager, delivered):
-    downloads_notify.register("b1", kind="anime_all", label="Naruto", expected=1, user_id=7)
-    job = _job(manager, title="Naruto E7", type_="anime", status="error", error="timeout",
-               batch_id="b1", batch_kind="anime_all", batch_label="Naruto",
-               media_label="Naruto", episode_number="7", user_id=7)
-
-    downloads_notify.on_job_finished(job)
-
-    assert delivered[0]["title"] == "Anime non scaricato"
-    assert "• E7" in delivered[0]["markdown"]

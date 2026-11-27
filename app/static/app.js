@@ -3,12 +3,11 @@
 // ── State ──────────────────────────────────────────────────────────────────────
 let currentDomain = '';
 let currentVersion = '';
-let currentSource = 'streamingcommunity'; // 'streamingcommunity' | 'animeunity'
+let currentSource = 'streamingcommunity';
 let _searchResults = [];
 let _libraries = [];
 let _jobPhases = {};      // job_id → current phase string
 const _jobs = new Map();  // job_id → job dict (source of truth)
-let _animeCtx = {};       // context for anime episode browser
 let _requestStatus = {};  // external_id → { id, status } for the result cards
 
 function itemYear(item) {
@@ -231,7 +230,7 @@ function showPage(page, params = null) {
     watches:'I miei Preferiti', favorites:'I miei Preferiti', users:'Utenti', detail:'', settings:'Impostazioni',
     jam:'JAM Watch Party',
   }[page] ?? 'Home';
-  document.querySelectorAll('.nav-link[data-page]').forEach(el =>
+  document.querySelectorAll('.nav-link[data-page], .bottom-nav-item[data-page]').forEach(el =>
     el.classList.toggle('active', el.dataset.page === page || (page === 'watches' && el.dataset.page === 'favorites') || (page === 'favorites' && el.dataset.page === 'watches')));
   // Set before the loaders, so anything they call that writes the address —
   // a filter applying itself, a season loading — knows which page it is on.

@@ -1,0 +1,19 @@
+{
+  "name": "StreamingCommunity Panel",
+  "short_name": "SC Panel",
+  "description": "Catalogo, richieste, streaming e download della tua libreria multimediale.",
+  "start_url": "/#/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1117",
+  "theme_color": "#e50914",
+  "icons": [
+    {
+      "src": "/static/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

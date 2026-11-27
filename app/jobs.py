@@ -1,8 +1,10 @@
 import asyncio
+import json
 import logging
 import os
 import shutil
 import threading
+import time
 import uuid
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+from app import db
 from app.config import VIDEOS_DIR, TMP_DIR, get_settings
 from app.progress import DownloadCancelledError, WebProgressBar
 
@@ -25,7 +28,7 @@ def _get_library_path(type_: str) -> str:
 
 def _schedule_external_id(params: dict) -> Optional[str]:
     """The source id a scheduled entry's params carry, whatever its type."""
-    value = params.get("id") or params.get("tv_id") or params.get("anime_id")
+    value = params.get("id") or params.get("tv_id")
     return str(value) if value not in (None, "") else None
 
 
@@ -112,6 +115,8 @@ class DownloadJob:
     # the client re-sending anything — the domain and the requester's identity
     # must not come from a request body.
     call: Optional[tuple] = field(default=None, repr=False)
+    call_spec: Optional[tuple] = field(default=None, repr=False)
+    _last_persist_at: float = field(default=0.0, repr=False)
 
     # Automatic retries used so far, and when the next one starts (None when
     # none is pending). The job keeps its id and stays non-terminal throughout:
@@ -121,6 +126,40 @@ class DownloadJob:
     # Its ticket while it waits for a download slot (None otherwise): the
     # waiting jobs start in ticket order, so the frontend can number the line.
     queue_seq: Optional[int] = None
+
+
+def _serialize_call_spec(type_: str, args: tuple, kwargs: dict) -> Optional[tuple[str, dict]]:
+    """Convert an in-memory call tuple into a JSON-serializable (type, params) spec."""
+    try:
+        if type_ == "film" and len(args) >= 3:
+            return ("film", {
+                "id": args[0],
+                "title": args[1],
+                "domain": args[2],
+                "year": kwargs.get("year"),
+                "audio_languages": list(kwargs.get("audio_languages") or ["ita"]),
+                "subtitle_languages": list(kwargs.get("subtitle_languages") or ["ita", "eng"]),
+                "strict_audio": bool(kwargs.get("strict_audio", False)),
+                "tmdb_id": kwargs.get("tmdb_id"),
+            })
+        if type_ == "episode" and len(args) >= 7:
+            return ("episode", {
+                "tv_id": args[0],
+                "eps": args[1],
+                "ep_index": args[2],
+                "domain": args[3],
+                "token": args[4],
+                "tv_name": args[5],
+                "season": args[6],
+                "year": kwargs.get("year"),
+                "audio_languages": list(kwargs.get("audio_languages") or ["ita"]),
+                "subtitle_languages": list(kwargs.get("subtitle_languages") or ["ita", "eng"]),
+                "strict_audio": bool(kwargs.get("strict_audio", False)),
+                "tmdb_id": kwargs.get("tmdb_id"),
+            })
+    except Exception:
+        return None
+    return None
 
 
 # Rebuilt for every attempt: each belongs to one job id.
@@ -276,6 +315,180 @@ class JobManager:
             "retry_at": job.retry_at.isoformat() if job.retry_at else None,
         }
 
+    # ── SQLite job persistence ─────────────────────────────────────────────────
+
+    def _persist_job(self, job: DownloadJob) -> None:
+        """Upsert a job's snapshot into SQLite. Best-effort: never breaks execution."""
+        try:
+            call_type, call_params = (job.call_spec if job.call_spec else (None, None))
+            call_params_json = json.dumps(call_params) if call_params is not None else None
+            now_iso = datetime.now(timezone.utc).isoformat()
+            db.execute(
+                """
+                INSERT INTO download_jobs (
+                    job_id, title, type, status, created_at, scheduled_at, schedule_id,
+                    error, output_path, progress_json, phases_json, batch_id, batch_kind,
+                    batch_label, user_id, media_label, year, season, episode_number,
+                    external_id, call_type, call_params_json, retries, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(job_id) DO UPDATE SET
+                    status = excluded.status,
+                    scheduled_at = excluded.scheduled_at,
+                    schedule_id = excluded.schedule_id,
+                    error = excluded.error,
+                    output_path = excluded.output_path,
+                    progress_json = excluded.progress_json,
+                    phases_json = excluded.phases_json,
+                    call_type = COALESCE(excluded.call_type, download_jobs.call_type),
+                    call_params_json = COALESCE(excluded.call_params_json, download_jobs.call_params_json),
+                    retries = excluded.retries,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    job.job_id,
+                    job.title,
+                    job.type,
+                    job.status,
+                    job.created_at.isoformat(),
+                    job.scheduled_at.isoformat() if job.scheduled_at else None,
+                    job.schedule_id,
+                    job.error,
+                    job.output_path,
+                    json.dumps(job.progress or {}),
+                    json.dumps(job.phases or []),
+                    job.batch_id,
+                    job.batch_kind,
+                    job.batch_label,
+                    job.user_id,
+                    job.media_label,
+                    job.year,
+                    job.season,
+                    job.episode_number,
+                    job.external_id,
+                    call_type,
+                    call_params_json,
+                    job.retries,
+                    now_iso,
+                ),
+            )
+            job._last_persist_at = time.monotonic()
+        except Exception as exc:
+            logger.debug("Skipping job persist for %s: %s", job.job_id, exc)
+
+    def _delete_persisted_job(self, job_id: str) -> None:
+        try:
+            db.execute("DELETE FROM download_jobs WHERE job_id = ?", (job_id,))
+        except Exception as exc:
+            logger.debug("Skipping persisted job delete for %s: %s", job_id, exc)
+
+    def load_from_db(self) -> None:
+        """Restore persisted jobs from SQLite on server startup.
+
+        Jobs that were `running` or `queued` when the previous process exited
+        are marked `cancelled` with `"Interrotto dal riavvio del server"` while
+        keeping their `call_spec` and `TMP_DIR` segments so `retry()` can resume.
+        """
+        try:
+            rows = db.query("SELECT * FROM download_jobs ORDER BY created_at ASC")
+        except Exception as exc:
+            logger.debug("Could not load download_jobs from DB: %s", exc)
+            return
+
+        for row in rows:
+            job_id = row["job_id"]
+            schedule_id = row["schedule_id"]
+            if row["status"] == "scheduled":
+                # Pending schedules are managed via ScheduleStore.
+                continue
+
+            with self._lock:
+                if job_id in self._jobs:
+                    continue
+
+            try:
+                created_raw = datetime.fromisoformat(row["created_at"])
+                created_at = created_raw if created_raw.tzinfo else created_raw.replace(tzinfo=timezone.utc)
+            except Exception:
+                created_at = datetime.now(timezone.utc)
+
+            scheduled_at = None
+            if row["scheduled_at"]:
+                try:
+                    sa_raw = datetime.fromisoformat(row["scheduled_at"])
+                    scheduled_at = sa_raw if sa_raw.tzinfo else sa_raw.replace(tzinfo=timezone.utc)
+                except Exception:
+                    scheduled_at = None
+
+            try:
+                progress = json.loads(row["progress_json"] or "{}")
+            except Exception:
+                progress = {}
+            if not progress:
+                progress = {
+                    "current": 0, "total": 0, "pct": 0, "speed": 0, "eta": None,
+                    "bytes_done": 0, "bytes_total": None, "bytes_total_estimated": True,
+                }
+            else:
+                progress["speed"] = 0
+                progress["bytes_speed"] = 0
+                progress["eta"] = None
+
+            try:
+                phases = json.loads(row["phases_json"] or "[]")
+            except Exception:
+                phases = []
+
+            status = row["status"]
+            error = row["error"]
+            if status in ("running", "queued"):
+                status = "cancelled"
+                error = "Interrotto dal riavvio del server"
+                try:
+                    db.execute(
+                        "UPDATE download_jobs SET status = ?, error = ?, updated_at = ? WHERE job_id = ?",
+                        (status, error, datetime.now(timezone.utc).isoformat(), job_id),
+                    )
+                except Exception:
+                    pass
+
+            job = DownloadJob(
+                job_id=job_id,
+                title=row["title"],
+                type=row["type"],
+                status=status,
+                created_at=created_at,
+                scheduled_at=scheduled_at,
+                schedule_id=schedule_id,
+                error=error,
+                output_path=row["output_path"],
+                progress=progress,
+                phases=phases,
+                batch_id=row["batch_id"],
+                batch_kind=row["batch_kind"],
+                batch_label=row["batch_label"],
+                user_id=row["user_id"],
+                media_label=row["media_label"],
+                year=row["year"],
+                season=row["season"],
+                episode_number=row["episode_number"],
+                external_id=row["external_id"],
+                retries=int(row["retries"] or 0),
+            )
+
+            call_type = row["call_type"]
+            call_params_json = row["call_params_json"]
+            if call_type in ("film", "episode") and call_params_json:
+                try:
+                    params = json.loads(call_params_json)
+                    job.call_spec = (call_type, params)
+                    fn, args, kw = self._build_call(call_type, params, job)
+                    job.call = (fn, args, {k: v for k, v in kw.items() if k not in _JOB_BOUND_KWARGS})
+                except Exception as exc:
+                    logger.debug("Could not rebuild call for job %s: %s", job_id, exc)
+
+            with self._lock:
+                self._jobs[job_id] = job
+
     # ── Global pub/sub ─────────────────────────────────────────────────────────
 
     def subscribe(self) -> asyncio.Queue:
@@ -372,6 +585,8 @@ class JobManager:
                     "bytes_total": ev.get("bytes_total"),
                     "bytes_total_estimated": ev.get("bytes_total_estimated", True),
                 }
+                if time.monotonic() - job._last_persist_at >= 2.0:
+                    manager._persist_job(job)
             manager._broadcast({**ev, "job_id": job.job_id})
 
         def factory(**kwargs):
@@ -421,6 +636,7 @@ class JobManager:
                 self._schedule_store.mark_fired(job.schedule_id)
         self._broadcast({"type": "job_status", "job_id": job.job_id, "status": "queued"})
         self._remember_call(job, fn, args, kwargs)
+        self._persist_job(job)
         self._executor.submit(self._run_download, job, fn, *args, **kwargs)
 
     def _build_call(self, type_: str, params: dict, job: DownloadJob):
@@ -433,6 +649,7 @@ class JobManager:
                 year=params.get("year"), cancel_event=job.cancel_event,
                 audio_languages=params.get("audio_languages", ["ita"]),
                 subtitle_languages=params.get("subtitle_languages", ["ita", "eng"]),
+                strict_audio=bool(params.get("strict_audio", False)),
                 tmdb_id=params.get("tmdb_id"),
             )
         if type_ == "episode":
@@ -445,18 +662,8 @@ class JobManager:
                 cancel_event=job.cancel_event, year=params.get("year"),
                 audio_languages=params.get("audio_languages", ["ita"]),
                 subtitle_languages=params.get("subtitle_languages", ["ita", "eng"]),
+                strict_audio=bool(params.get("strict_audio", False)),
                 tmdb_id=params.get("tmdb_id"),
-            )
-        if type_ == "anime":
-            from app.core.animeunity import download_anime_episode
-            return download_anime_episode, (
-                params["anime_id"], params["episode"],
-                params["anime_name"], params.get("anime_type", "tv"),
-            ), dict(
-                output_dir=_get_library_path("anime"), temp_dir=td, progress_factory=pf,
-                cancel_event=job.cancel_event, year=params.get("year"),
-                audio_languages=params.get("audio_languages", ["ita"]),
-                subtitle_languages=params.get("subtitle_languages", ["ita", "eng"]),
             )
         raise ValueError(f"Unknown schedule type: {type_!r}")
 
@@ -486,6 +693,7 @@ class JobManager:
             job.status = "cancelled"
             job.error = "Fermato"
         self._slots.wake()
+        self._persist_job(job)
         self._emit(job, {"type": "cancelled", "message": "Fermato"})
         if was_scheduled:
             self._notify_listeners(job)
@@ -500,6 +708,7 @@ class JobManager:
             del self._jobs[job_id]
         if self._schedule_store is not None:
             self._schedule_store.remove_by_job_id(job_id)
+        self._delete_persisted_job(job_id)
 
         # Wait briefly for previous thread to finish unwinding if still alive
         if getattr(job, "future", None) is not None and not job.future.done():
@@ -536,6 +745,7 @@ class JobManager:
             del self._jobs[job_id]
         if self._schedule_store is not None:
             self._schedule_store.remove_by_job_id(job_id)
+        self._delete_persisted_job(job_id)
         self._broadcast({"type": "job_dismissed", "job_id": job_id})
 
         # Wait briefly for previous thread to finish unwinding if still alive
@@ -582,8 +792,15 @@ class JobManager:
                 if old.type == "film" and len(args_list) >= 3:
                     args_list[2] = cur_domain
                     args = tuple(args_list)
-                elif old.type == "episode" and len(args_list) >= 4:
+                elif old.type == "episode" and len(args_list) >= 5:
                     args_list[3] = cur_domain
+                    try:
+                        from app.core.tv import get_token
+                        fresh_token = get_token(args_list[0], cur_domain)
+                        if fresh_token:
+                            args_list[4] = fresh_token
+                    except Exception:
+                        pass
                     args = tuple(args_list)
         except Exception as e:
             logger.warning("Could not refresh domain for retry: %s", e)
@@ -597,7 +814,11 @@ class JobManager:
 
     @staticmethod
     def _remember_call(job: DownloadJob, fn, args, kwargs):
-        job.call = (fn, args, {k: v for k, v in kwargs.items() if k not in _JOB_BOUND_KWARGS})
+        clean_kw = {k: v for k, v in kwargs.items() if k not in _JOB_BOUND_KWARGS}
+        job.call = (fn, args, clean_kw)
+        spec = _serialize_call_spec(job.type, args, clean_kw)
+        if spec is not None:
+            job.call_spec = spec
 
     def _run_download(self, job: DownloadJob, fn, *args, **kwargs):
         # Listeners fire outside the semaphore: a listener does DB writes and
@@ -615,6 +836,7 @@ class JobManager:
                     job.retry_at = None
                     job.status = "cancelled"
                     job.error = "Fermato"
+                    self._persist_job(job)
                     self._emit(job, {"type": "cancelled", "message": "Fermato"})
                     return
                 job.retry_at = None
@@ -630,20 +852,24 @@ class JobManager:
         if not self._slots.acquire(job, on_queued=self._announce_queued):
             job.status = "cancelled"
             job.error = "Fermato"
+            self._persist_job(job)
             self._emit(job, {"type": "cancelled", "message": "Fermato"})
             return False
         try:
             job.status = "running"
+            self._persist_job(job)
             self._broadcast({"type": "job_status", "job_id": job.job_id, "status": "running"})
 
             try:
                 result = fn(*args, **kwargs)
                 job.status = "done"
                 job.output_path = result
+                self._persist_job(job)
                 self._emit(job, {"type": "done", "output_path": result})
             except DownloadCancelledError:
                 job.status = "cancelled"
                 job.error = "Fermato"
+                self._persist_job(job)
                 self._emit(job, {"type": "cancelled", "message": "Fermato"})
             except Exception as e:
                 if job.retries < AUTO_RETRIES and _worth_retrying(e):
@@ -655,11 +881,13 @@ class JobManager:
                     job.retry_at = datetime.now(timezone.utc) + timedelta(seconds=AUTO_RETRY_DELAY)
                     job.progress = {**job.progress, "current": 0, "pct": 0, "speed": 0,
                                     "eta": None, "bytes_done": 0}
+                    self._persist_job(job)
                     self._broadcast({"type": "job_retrying", "job": self._job_to_dict(job)})
                     return True
                 logger.exception(f"Job {job.job_id} failed: {e}")
                 job.status = "error"
                 job.error = str(e)
+                self._persist_job(job)
                 self._emit(job, {"type": "error", "message": str(e)})
             finally:
                 if job.status == "done":
@@ -685,6 +913,7 @@ class JobManager:
         if "temp_dir" in kwargs:
             job.temp_dir = kwargs["temp_dir"]
         self._remember_call(job, fn, args, kwargs)
+        self._persist_job(job)
         self._broadcast({"type": "job_created", "job": self._job_to_dict(job)})
         job.future = self._executor.submit(self._run_download, job, fn, *args, **kwargs)
         return job.job_id
@@ -774,39 +1003,6 @@ class JobManager:
             tmdb_id=tmdb_id,
         )
 
-    # AnimeUnity deliberately gains no tmdb_id: an anime here has no TMDB
-    # identifier and its embed lives on a different host, so a fallback
-    # provider would have nothing to resolve against.
-    def submit_anime_episode(self, anime_id: str, episode: dict, anime_name: str,
-                             anime_type: str = "tv", year: str = None,
-                             schedule_id: str = None,
-                             audio_languages: list[str] = None,
-                             subtitle_languages: list[str] = None,
-                             strict_audio: bool = False,
-                             user_id: int = None, batch_id: str = None,
-                             batch_kind: str = None, batch_label: str = None) -> str:
-        from app.core.animeunity import download_anime_episode
-
-        ep_num = episode.get("number", "?")
-        title = f"{anime_name} E{ep_num}"
-        job = self._make_job(title, "anime", schedule_id=schedule_id,
-                             phases=self._compute_phases(audio_languages or ["ita"]),
-                             user_id=user_id, batch_id=batch_id, batch_kind=batch_kind,
-                             batch_label=batch_label, media_label=anime_name, year=year,
-                             episode_number=str(ep_num), external_id=str(anime_id))
-        return self._submit_job(
-            job, download_anime_episode,
-            anime_id, episode, anime_name, anime_type,
-            output_dir=_get_library_path("anime"),
-            temp_dir=str(TMP_DIR / job.job_id),
-            progress_factory=self._make_progress_factory(job),
-            cancel_event=job.cancel_event,
-            year=year,
-            audio_languages=audio_languages or ["ita"],
-            subtitle_languages=subtitle_languages or ["ita", "eng"],
-            strict_audio=strict_audio,
-        )
-
     # ── Schedule (future) ──────────────────────────────────────────────────────
 
     def schedule_film(self, id_film: int, title: str, domain: str,
@@ -850,26 +1046,6 @@ class JobManager:
                                   batch_label=batch_label, media_label=tv_name, year=year,
                                   season=season, episode_number=str(ep["n"]))
 
-    def schedule_anime_episode(self, anime_id: str, episode: dict, anime_name: str,
-                               scheduled_at: datetime, anime_type: str = "tv",
-                               year: str = None,
-                               audio_languages: list[str] = None,
-                               subtitle_languages: list[str] = None,
-                               user_id: int = None, batch_id: str = None,
-                               batch_kind: str = None, batch_label: str = None) -> str:
-        ep_num = episode.get("number", "?")
-        title = f"{anime_name} E{ep_num}"
-        params = {
-            "anime_id": anime_id, "episode": episode, "anime_name": anime_name,
-            "anime_type": anime_type, "year": year,
-            "audio_languages": audio_languages or ["ita"],
-            "subtitle_languages": subtitle_languages or ["ita", "eng"],
-        }
-        return self._add_schedule("anime", scheduled_at, params, title,
-                                  user_id=user_id, batch_id=batch_id, batch_kind=batch_kind,
-                                  batch_label=batch_label, media_label=anime_name, year=year,
-                                  episode_number=str(ep_num))
-
     def _add_schedule(self, type_: str, scheduled_at: datetime, params: dict, title: str,
                       **meta) -> str:
         if self._schedule_store is None:
@@ -898,10 +1074,12 @@ class JobManager:
                 continue  # already dispatched in a previous session — skip
             sid = entry["schedule_id"]
             type_ = entry["type"]
+            if type_ not in ("film", "episode"):
+                continue
             params = entry["params"]
             sa_raw = datetime.fromisoformat(entry["scheduled_at"])
             scheduled_at = sa_raw if sa_raw.tzinfo else sa_raw.replace(tzinfo=timezone.utc)
-            title = params.get("title") or params.get("tv_name") or params.get("anime_name", "?")
+            title = params.get("title") or params.get("tv_name") or "?"
             # What the registry needs to file the download survives in the
             # params; the rest of the notification metadata does not.
             job = self._make_job(title, type_, scheduled_at=scheduled_at, schedule_id=sid,

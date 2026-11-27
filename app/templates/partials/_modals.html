@@ -641,6 +641,30 @@
   </div>
 </div>
 
+<!-- ── File Manager Visual Move Modal ─────────────────────────────────── -->
+<div class="modal modal-blur fade" id="fm-move-modal" tabindex="-1" style="display:none" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="fm-move-modal-title"><i class="ti ti-folder-symlink me-2"></i>Sposta in...</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="text-muted small mb-2" id="fm-move-modal-sub">Seleziona la cartella di destinazione:</div>
+        <div id="fm-move-folder-list" class="fm-move-folder-list">
+          <div class="text-center py-4 text-muted small">Caricamento cartelle...</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annulla</button>
+        <button type="button" class="btn btn-primary" id="fm-move-confirm-btn" disabled data-action="files:confirmMove">
+          <i class="ti ti-check me-1"></i>Sposta qui
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 
 
 

@@ -137,3 +137,23 @@ def test_stream_segment_caching(client, monkeypatch):
     assert res2.content == b"TEST_MPEGTS_SEGMENT_DATA"
     assert fetch_count[0] == 1
 
+
+@pytest.mark.parametrize("bad_uri", [
+    "http://127.0.0.1:8080/internal",
+    "http://169.254.169.254/latest/meta-data",
+    "http://localhost/admin",
+    "file:///etc/passwd",
+    "https://evil.attacker/segment.ts",
+])
+def test_stream_proxy_rejects_unauthorized_or_private_uris(client, bad_uri):
+    enable_open_mode()
+    token = stream._create_stream_session(
+        m3u8_url="https://vixcloud.co/playlist/123",
+        referer="https://vixcloud.co/embed/123",
+        key_hex="00112233445566778899aabbccddeeff",
+        meta={"type": "movie"},
+    )
+    for endpoint in ("variant.m3u8", "segment.ts"):
+        res = client.get(f"/api/stream/hls/{token}/{endpoint}", params={"uri": bad_uri})
+        assert res.status_code in (400, 403), f"{endpoint} accepted {bad_uri}: {res.status_code}"
+

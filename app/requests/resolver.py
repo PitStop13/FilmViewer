@@ -14,16 +14,15 @@ from dataclasses import dataclass
 from typing import Callable
 
 from app.config import DATA_FILE, VIDEOS_DIR
-from app.core import animeunity, container, naming, paths, probe
+from app.core import container, naming, paths, probe
 from app.requests import models
 
 logger = logging.getLogger(__name__)
 
 FILM = "film"
 EPISODE = "episode"
-ANIME = "anime"
 
-LIBRARY_TYPES = {FILM: "film", EPISODE: "tv", ANIME: "anime"}
+LIBRARY_TYPES = {FILM: "film", EPISODE: "tv"}
 
 
 class ResolutionError(Exception):
@@ -102,23 +101,16 @@ def destination_path(request: models.Request, templates: dict | None = None) -> 
         )
         if placed:
             return placed
-        if request.media_type == EPISODE or (request.media_type == ANIME
-                                             and not _single_file(request)):
+        if request.media_type == EPISODE:
             return series_episode_path(
                 request.media_type, request.external_id, output_dir, request.title,
                 request.season or 1, request.episode_number or "1", request.year,
-                anime_type=request.anime_type,
             )
     if request.media_type == FILM:
         return paths.film_path(output_dir, request.title, request.year, templates)
-    if request.media_type == EPISODE:
-        return paths.episode_path(
-            output_dir, request.title, request.season or 1,
-            request.episode_number or "1", request.year, templates,
-        )
-    return paths.anime_path(
-        output_dir, request.title, request.episode_number or "1",
-        request.anime_type or "tv", request.year, templates,
+    return paths.episode_path(
+        output_dir, request.title, request.season or 1,
+        request.episode_number or "1", request.year, templates,
     )
 
 
@@ -292,18 +284,14 @@ def series_episode_path(media_type: str, external_id, output_dir: str, title: st
     """
     from app import library
 
-    anime = media_type == ANIME
     try:
         exclude = library.rejected_folders(library.SOURCE_BY_KIND[media_type],
                                            media_type, external_id)
     except Exception:
         logger.exception("Cannot read the rejected folders of %s", external_id)
         exclude = set()
-    home_year, templates = series_home(output_dir, title, year, 1 if anime else season,
-                                       anime=anime, exclude=exclude)
-    if anime:
-        return paths.anime_path(output_dir, title, episode_number, anime_type or "tv",
-                                home_year, templates, container=container)
+    home_year, templates = series_home(output_dir, title, year, season,
+                                       exclude=exclude)
     return paths.episode_path(output_dir, title, season, episode_number, home_year,
                               templates, container=container)
 
@@ -325,15 +313,6 @@ def _destinations(request: models.Request) -> list[str]:
             output_dir, request.title, request.season or 1, request.episode_number or "1",
             series_years(output_dir, request.title, request.year, exclude=_rejected(request)),
         )
-    if request.media_type == ANIME and paths.is_anime_series(request.anime_type):
-        output_dir = library_dir(ANIME)
-        years = series_years(output_dir, request.title, request.year, paths.anime_folder,
-                             exclude=_rejected(request))
-        return [
-            paths.anime_path(output_dir, request.title, request.episode_number or "1",
-                             request.anime_type or "tv", year, templates)
-            for year in years for templates in (None, naming.LEGACY_TEMPLATES)
-        ]
     return [
         destination_path(request),
         destination_path(request, templates=naming.LEGACY_TEMPLATES),
@@ -341,10 +320,8 @@ def _destinations(request: models.Request) -> list[str]:
 
 
 def _single_file(request: models.Request) -> bool:
-    """A film or an anime film: one file, straight in its folder."""
-    return request.media_type == FILM or (
-        request.media_type == ANIME and not paths.is_anime_series(request.anime_type)
-    )
+    """A film: one file, straight in its folder."""
+    return request.media_type == FILM
 
 
 def _registered_file(request: models.Request) -> str | None:
@@ -509,10 +486,6 @@ def _check_audio(request: models.Request, available: dict):
 
 def available_tracks(request: models.Request) -> dict:
     """Audio and subtitle languages currently on offer for this request."""
-    if request.source == "animeunity":
-        episode = _find_anime_episode(request)
-        return animeunity.get_episode_languages(episode["id"])
-
     from app.core.film import get_film_languages
     from app.core.tv import get_episode_languages, get_info_season, get_token
 
@@ -523,15 +496,6 @@ def available_tracks(request: models.Request) -> dict:
     token = get_token(int(request.external_id), domain)
     episode = _find_episode(request, domain, token)
     return get_episode_languages(int(request.external_id), episode["id"], domain, token)
-
-
-def _find_anime_episode(request: models.Request) -> dict:
-    episodes = animeunity.get_episodes(request.external_id)
-    wanted = str(request.episode_number)
-    for episode in episodes:
-        if str(episode.get("number")) == wanted:
-            return episode
-    raise LinkDead(f"episodio {wanted} non più presente su AnimeUnity")
 
 
 def _season_episodes(request: models.Request, domain: str, token: str) -> list[dict]:
@@ -581,20 +545,6 @@ def resolve(request: models.Request) -> Resolution:
     )
 
     try:
-        if request.source == "animeunity":
-            episode = _find_anime_episode(request)
-            available = animeunity.get_episode_languages(episode["id"])
-            _check_audio(request, available)
-            _widen_to_everyone(common, request, available)
-
-            def submit():
-                return job_manager.submit_anime_episode(
-                    request.external_id, episode, request.title,
-                    anime_type=request.anime_type or "tv", **common,
-                )
-
-            return Resolution(available=available, submit=submit)
-
         domain = current_domain()
 
         if request.media_type == FILM:

@@ -82,16 +82,6 @@ class EpisodeInfo(BaseModel):
     number: str | int
 
 
-class AnimeDownloadRequest(BaseModel):
-    anime_id: str
-    episode: EpisodeInfo
-    anime_name: str
-    anime_type: str = "tv"
-    year: str | None = None
-    audio_languages: list[str] = ["ita"]
-    subtitle_languages: list[str] = ["ita", "eng"]
-
-
 class SeasonDownloadRequest(BaseModel):
     """A whole season, enumerated server-side.
 
@@ -119,25 +109,11 @@ class SeriesDownloadRequest(BaseModel):
     scheduled_at: datetime | None = None
 
 
-class AnimeAllDownloadRequest(BaseModel):
-    anime_id: str
-    anime_name: str
-    anime_type: str = "tv"
-    year: str | None = None
-    audio_languages: list[str] = ["ita"]
-    subtitle_languages: list[str] = ["ita", "eng"]
-    scheduled_at: datetime | None = None
-
-
 class FilmScheduleRequest(FilmDownloadRequest):
     scheduled_at: datetime
 
 
 class EpisodeScheduleRequest(EpisodeDownloadRequest):
-    scheduled_at: datetime
-
-
-class AnimeScheduleRequest(AnimeDownloadRequest):
     scheduled_at: datetime
 
 
@@ -284,41 +260,6 @@ async def download_series(body: SeriesDownloadRequest, http_request: HttpRequest
     return {**result, "status": "scheduled" if body.scheduled_at else "queued"}
 
 
-@router.post("/anime-all", status_code=202, dependencies=CAN_DOWNLOAD)
-async def download_anime_all(body: AnimeAllDownloadRequest, http_request: HttpRequest):
-    user_id = _acting_user_id(http_request)
-
-    def work():
-        from app.core.animeunity import get_episodes
-
-        episodes = get_episodes(body.anime_id) or []
-        _check_size(len(episodes))
-
-        def make(episode):
-            def submit(batch_id):
-                common = dict(
-                    anime_type=body.anime_type, year=body.year,
-                    audio_languages=body.audio_languages,
-                    subtitle_languages=body.subtitle_languages,
-                    user_id=user_id, batch_id=batch_id, batch_kind="anime_all",
-                    batch_label=body.anime_name,
-                )
-                if body.scheduled_at:
-                    return job_manager.schedule_anime_episode(
-                        body.anime_id, episode, body.anime_name, body.scheduled_at, **common,
-                    )
-                return job_manager.submit_anime_episode(
-                    body.anime_id, episode, body.anime_name, **common,
-                )
-            return submit
-
-        return _run_batch("anime_all", body.anime_name, user_id,
-                          [make(ep) for ep in episodes])
-
-    result = await asyncio.to_thread(_enumerate, work)
-    return {**result, "status": "scheduled" if body.scheduled_at else "queued"}
-
-
 # ── Immediate downloads ────────────────────────────────────────────────────────
 
 @router.post("/film", status_code=202, dependencies=CAN_DOWNLOAD)
@@ -349,17 +290,6 @@ def download_episode(body: EpisodeDownloadRequest, http_request: HttpRequest):
     return {"job_id": job_id, "status": "queued"}
 
 
-@router.post("/anime", status_code=202, dependencies=CAN_DOWNLOAD)
-def download_anime(body: AnimeDownloadRequest, http_request: HttpRequest):
-    job_id = job_manager.submit_anime_episode(
-        body.anime_id, body.episode.model_dump(), body.anime_name, body.anime_type, year=body.year,
-        audio_languages=body.audio_languages,
-        subtitle_languages=body.subtitle_languages,
-        user_id=_acting_user_id(http_request),
-    )
-    return {"job_id": job_id, "status": "queued"}
-
-
 # ── Scheduled downloads ────────────────────────────────────────────────────────
 
 @router.post("/schedule/film", status_code=202, dependencies=CAN_DOWNLOAD)
@@ -381,18 +311,6 @@ def schedule_episode(body: EpisodeScheduleRequest, http_request: HttpRequest):
         body.tv_id, body.eps, body.ep_index,
         _domain(), body.token, body.tv_name, body.season,
         body.scheduled_at, year=body.year,
-        audio_languages=body.audio_languages,
-        subtitle_languages=body.subtitle_languages,
-        user_id=_acting_user_id(http_request),
-    )
-    return {"job_id": job_id, "status": "scheduled", "scheduled_at": body.scheduled_at.isoformat()}
-
-
-@router.post("/schedule/anime", status_code=202, dependencies=CAN_DOWNLOAD)
-def schedule_anime(body: AnimeScheduleRequest, http_request: HttpRequest):
-    job_id = job_manager.schedule_anime_episode(
-        body.anime_id, body.episode.model_dump(), body.anime_name, body.scheduled_at,
-        anime_type=body.anime_type, year=body.year,
         audio_languages=body.audio_languages,
         subtitle_languages=body.subtitle_languages,
         user_id=_acting_user_id(http_request),

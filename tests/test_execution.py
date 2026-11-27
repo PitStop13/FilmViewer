@@ -17,7 +17,7 @@ from tests.conftest import do_setup, make_user
 from tests.test_requests import FILM_BODY, EPISODE_BODY
 
 
-SUBMIT_METHODS = ["submit_film", "submit_episode", "submit_anime_episode"]
+SUBMIT_METHODS = ["submit_film", "submit_episode"]
 
 
 @pytest.mark.parametrize("method", SUBMIT_METHODS)

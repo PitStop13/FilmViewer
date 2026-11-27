@@ -1333,6 +1333,10 @@ function applyTheme(themeId, saveToServer = true) {
     document.documentElement.setAttribute('data-theme', targetTheme);
   }
 
+  const themeObj = THEMES.find(t => t.id === targetTheme) || THEMES[0];
+  const metaTheme = document.getElementById('meta-theme-color');
+  if (metaTheme && themeObj) metaTheme.setAttribute('content', themeObj.bg);
+
   try {
     localStorage.setItem('sc_theme', targetTheme);
   } catch (e) {}
@@ -1419,6 +1423,210 @@ document.addEventListener('click', event => {
   if (!panel || panel.style.display === 'none') return;
   if (!event.target.closest('#theme-panel') && !event.target.closest('[data-action="theme:toggle"]')) {
     panel.style.display = 'none';
+  }
+});
+
+
+// ── PWA Registration & Safari / Mobile Player Enhancements ─────────────────────
+
+function isSafariOrIOS() {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|android|crios|fxios|edgios).)*safari/i.test(ua);
+  return isIOS || isSafari;
+}
+
+(function _registerServiceWorker() {
+  if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+})();
+
+// Screen Wake Lock during video playback
+let _playerWakeLock = null;
+
+async function _acquireWakeLock() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  if (_playerWakeLock) return;
+  try {
+    _playerWakeLock = await navigator.wakeLock.request('screen');
+    _playerWakeLock.addEventListener('release', () => {
+      _playerWakeLock = null;
+    });
+  } catch (_) {}
+}
+
+function _releaseWakeLock() {
+  if (_playerWakeLock) {
+    try { _playerWakeLock.release(); } catch (_) {}
+    _playerWakeLock = null;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    const v = getActiveVideoPlayer();
+    if (v && !v.paused && !v.ended) _acquireWakeLock();
+  } else {
+    _releaseWakeLock();
+  }
+});
+
+['play', 'playing'].forEach(evt => {
+  document.addEventListener(evt, (e) => {
+    if (e.target && e.target.tagName === 'VIDEO') _acquireWakeLock();
+  }, true);
+});
+['pause', 'ended'].forEach(evt => {
+  document.addEventListener(evt, (e) => {
+    if (e.target && e.target.tagName === 'VIDEO') _releaseWakeLock();
+  }, true);
+});
+
+// MediaSession API (OS Lock Screen / Control Center / Notification Controls)
+function updatePlayerMediaSession(video, { title = 'Riproduzione', subtitle = '', poster = '' } = {}) {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    const artwork = [];
+    if (poster) {
+      artwork.push({ src: poster, sizes: '512x512', type: 'image/jpeg' });
+    } else {
+      artwork.push({ src: '/static/logo.png', sizes: '192x192', type: 'image/png' });
+    }
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: String(title || 'Riproduzione'),
+      artist: String(subtitle || 'SC Panel'),
+      album: 'SC Panel',
+      artwork,
+    });
+    navigator.mediaSession.setActionHandler('play', () => { video?.play?.().catch(() => {}); });
+    navigator.mediaSession.setActionHandler('pause', () => { video?.pause?.(); });
+    navigator.mediaSession.setActionHandler('seekbackward', (d) => {
+      if (video) video.currentTime = Math.max(0, video.currentTime - (d?.seekOffset || 10));
+    });
+    navigator.mediaSession.setActionHandler('seekforward', (d) => {
+      if (video) video.currentTime = Math.min(video.duration || Infinity, video.currentTime + (d?.seekOffset || 10));
+    });
+  } catch (_) {}
+}
+
+function togglePlayerLock(containerEl) {
+  const container = containerEl || getActiveVideoPlayer()?.closest('.player-container');
+  if (!container) return;
+  const locked = !container.classList.contains('is-locked');
+  container.classList.toggle('is-locked', locked);
+  const video = container.querySelector('video');
+  if (video) {
+    video.controls = !locked;
+  }
+  container.closest('.player-shell')?.querySelectorAll('[data-action="player:toggleLock"] i').forEach(icon => {
+    icon.className = locked ? 'ti ti-lock-open' : 'ti ti-lock';
+  });
+  const shield = container.querySelector('.player-lock-shield');
+  if (shield) {
+    shield.classList.toggle('show-hint', locked);
+    if (locked) {
+      clearTimeout(shield._hintTimer);
+      shield._hintTimer = setTimeout(() => shield.classList.remove('show-hint'), 2200);
+    }
+  }
+}
+
+registerActions({
+  'player:toggleLock': (d, el) => togglePlayerLock(el.closest('.player-shell')?.querySelector('.player-container')),
+});
+
+function _ensurePlayerTouchOverlays(container) {
+  if (!container || container._touchEnhanced) return;
+  container._touchEnhanced = true;
+
+  const leftFb = document.createElement('div');
+  leftFb.className = 'player-seek-feedback left';
+  leftFb.innerHTML = '<i class="ti ti-rewind-backward-10" style="font-size:22px"></i><span>-10s</span>';
+
+  const rightFb = document.createElement('div');
+  rightFb.className = 'player-seek-feedback right';
+  rightFb.innerHTML = '<i class="ti ti-rewind-forward-10" style="font-size:22px"></i><span>+10s</span>';
+
+  const shield = document.createElement('div');
+  shield.className = 'player-lock-shield';
+  shield.innerHTML = `<button type="button" class="player-unlock-pill" data-action="player:toggleLock">
+    <i class="ti ti-lock-open"></i><span>Controlli bloccati — Tocca per sbloccare</span>
+  </button>`;
+  shield.addEventListener('click', (e) => {
+    if (e.target.closest('.player-unlock-pill')) return;
+    shield.classList.add('show-hint');
+    clearTimeout(shield._hintTimer);
+    shield._hintTimer = setTimeout(() => shield.classList.remove('show-hint'), 2200);
+  });
+
+  container.appendChild(leftFb);
+  container.appendChild(rightFb);
+  container.appendChild(shield);
+
+  let lastTapAt = 0;
+  let lastTapSide = null;
+  container.addEventListener('touchend', (e) => {
+    if (container.classList.contains('is-locked')) return;
+    if (e.touches && e.touches.length > 0) return;
+    const t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    if (e.target.closest('button, a, .dropdown-menu, .next-episode-card, .player-fs-header')) return;
+    const rect = container.getBoundingClientRect();
+    if (t.clientY - rect.top > rect.height - 64) return;
+    const relX = (t.clientX - rect.left) / (rect.width || 1);
+    const side = relX < 0.38 ? 'left' : (relX > 0.62 ? 'right' : null);
+    if (!side) { lastTapAt = 0; return; }
+
+    const now = Date.now();
+    if (now - lastTapAt < 300 && lastTapSide === side) {
+      lastTapAt = 0;
+      const video = container.querySelector('video');
+      if (video) {
+        const delta = side === 'left' ? -10 : 10;
+        video.currentTime = Math.max(0, Math.min(video.duration || Infinity, video.currentTime + delta));
+        const fb = side === 'left' ? leftFb : rightFb;
+        fb.classList.add('show');
+        clearTimeout(fb._t);
+        fb._t = setTimeout(() => fb.classList.remove('show'), 550);
+      }
+      if (e.cancelable) e.preventDefault();
+    } else {
+      lastTapAt = now;
+      lastTapSide = side;
+    }
+  }, { passive: false });
+}
+
+document.addEventListener('shown.bs.modal', (e) => {
+  const modal = e.target;
+  if (modal && (modal.id === 'player-modal' || modal.id === 'stream-player-modal')) {
+    const container = modal.querySelector('.player-container');
+    _ensurePlayerTouchOverlays(container);
+    // Inject lock button into header toolbar next to zoom button if not present yet
+    const zoomBtn = modal.querySelector('#player-zoom-btn, #stream-player-zoom-btn');
+    if (zoomBtn && !modal.querySelector('[data-action="player:toggleLock"]')) {
+      const lockBtn = document.createElement('button');
+      lockBtn.type = 'button';
+      lockBtn.className = 'btn btn-sm btn-dark';
+      lockBtn.setAttribute('data-action', 'player:toggleLock');
+      lockBtn.title = 'Blocca controlli tocco';
+      lockBtn.innerHTML = '<i class="ti ti-lock"></i>';
+      zoomBtn.parentNode.insertBefore(lockBtn, zoomBtn);
+    }
+  }
+});
+
+document.addEventListener('hidden.bs.modal', (e) => {
+  const modal = e.target;
+  if (modal && (modal.id === 'player-modal' || modal.id === 'stream-player-modal')) {
+    _releaseWakeLock();
+    const container = modal.querySelector('.player-container');
+    if (container && container.classList.contains('is-locked')) {
+      togglePlayerLock(container);
+    }
   }
 });
 

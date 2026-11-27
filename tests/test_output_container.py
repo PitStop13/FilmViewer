@@ -59,21 +59,16 @@ def test_the_configured_container_is_probed_first():
 
 def test_only_the_extension_changes_between_containers():
     """Folders and stems belong to the templates; the container owns the suffix."""
-    for build, args in (
-        (paths.film_path, ("/lib", "Blade Runner", "1982")),
-        (paths.anime_path, ("/lib", "Naruto", "12")),
-    ):
-        mkv = build(*args, container="mkv")
-        mp4 = build(*args, container="mp4")
-        assert os.path.splitext(mkv)[0] == os.path.splitext(mp4)[0]
-        assert (os.path.splitext(mkv)[1], os.path.splitext(mp4)[1]) == (".mkv", ".mp4")
+    mkv = paths.film_path("/lib", "Blade Runner", "1982", container="mkv")
+    mp4 = paths.film_path("/lib", "Blade Runner", "1982", container="mp4")
+    assert os.path.splitext(mkv)[0] == os.path.splitext(mp4)[0]
+    assert (os.path.splitext(mkv)[1], os.path.splitext(mp4)[1]) == (".mkv", ".mp4")
 
 
 def test_the_paths_follow_the_setting_with_no_argument():
     _configure(output_container="mp4")
     assert paths.film_path("/lib", "Blade Runner", "1982").endswith(".mp4")
     assert paths.episode_path("/lib", "Dark", 1, "7", "2017").endswith(".mp4")
-    assert paths.anime_path("/lib", "Naruto", "12").endswith(".mp4")
 
 
 # ── The join ──────────────────────────────────────────────────────────────────

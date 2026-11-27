@@ -118,22 +118,6 @@ def test_a_source_that_cannot_be_read_leaves_no_watch_behind(client, open_panel)
     assert watch_models.list_all() == []
 
 
-def test_an_anime_is_followed_the_same_way(client, open_panel, stub_jobs):
-    body = {
-        "source": "animeunity", "media_type": "anime", "external_id": "55",
-        "title": "Test Anime", "anime_type": "tv",
-        "audio_languages": ["ita"], "subtitle_languages": [],
-    }
-    watch_id = client.post("/api/watches", json=body).json()["id"]
-    assert watch_models.seen_keys(watch_id) == {"E1", "E2", "E3"}
-
-    open_panel.anime_episodes.append({"id": 804, "number": "4"})
-    poller.run_poll_cycle()
-
-    assert [name for name, _, _ in stub_jobs] == ["submit_anime_episode"]
-    assert request_models.list_all() == []
-
-
 def test_a_failed_submission_does_not_stop_the_cycle(client, open_panel, monkeypatch):
     """The episode is still marked seen, so one broken episode is not retried
     forever at the expense of the rest."""

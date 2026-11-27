@@ -34,7 +34,6 @@ def panel(client, admin_credentials, source, stub_jobs, monkeypatch):
 
 SEASON_BODY = {"tv_id": 77, "slug": "test-series", "tv_name": "Test Series", "season": 1}
 SERIES_BODY = {"tv_id": 77, "slug": "test-series", "tv_name": "Test Series"}
-ANIME_BODY = {"anime_id": "55", "anime_name": "Test Anime"}
 
 
 def _post(client, panel, path, body):
@@ -67,15 +66,6 @@ def test_a_series_walks_every_season(client, panel, stub_jobs, monkeypatch):
     assert response.status_code == 202
     assert response.json()["count"] == 6  # 2 seasons × 3 episodes
     assert {kwargs["batch_kind"] for _, _, kwargs in stub_jobs} == {"series"}
-
-
-def test_the_anime_endpoint_enumerates_animeunity(client, panel, stub_jobs):
-    response = _post(client, panel, "/api/download/anime-all", ANIME_BODY)
-
-    assert response.status_code == 202
-    assert response.json()["count"] == 3
-    assert [name for name, _, _ in stub_jobs] == ["submit_anime_episode"] * 3
-    assert {kwargs["batch_kind"] for _, _, kwargs in stub_jobs} == {"anime_all"}
 
 
 def test_a_season_with_no_episodes_is_refused(client, panel, stub_jobs):

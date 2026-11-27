@@ -9,8 +9,8 @@
 // and removing is a correction to nothing; the server keeps the old pair set
 // aside so the panel does not guess it back.
 
-const LIB_SOURCE_PREFIX = { streamingcommunity: 'SC', animeunity: 'AU' };
-const LIB_TYPE_LABEL = { film: 'Film', episode: 'Serie', anime: 'Anime' };
+const LIB_SOURCE_PREFIX = { streamingcommunity: 'SC' };
+const LIB_TYPE_LABEL = { film: 'Film', episode: 'Serie' };
 const LIB_ORIGIN = {
   download: { label: 'Scaricata',             cls: 'bg-secondary-lt' },
   matched:  { label: 'Riconosciuta per anno', cls: 'bg-yellow-lt' },
@@ -29,7 +29,6 @@ function libIdLabel(source, id) {
 
 // The title page speaks in route types; the registry in source + media type.
 function libKeyForRoute(type, id) {
-  if (type === 'anime') return { source: 'animeunity', media_type: 'anime', external_id: String(id) };
   if (type === 'tv') return { source: 'streamingcommunity', media_type: 'episode', external_id: String(id) };
   return { source: 'streamingcommunity', media_type: 'film', external_id: String(id) };
 }
@@ -285,9 +284,7 @@ function libPreview() {
     el.textContent = 'Con questi valori il primo episodio non avrebbe un numero valido.';
     return;
   }
-  el.textContent = key.media_type === 'anime'
-    ? `L'episodio 1 diventa S${pad(1 + so)}E${pad(1 + eo)}${where}.`
-    : `S01E01 diventa S${pad(1 + so)}E${pad(1 + eo)}${where}; le altre stagioni si spostano allo stesso modo.`;
+  el.textContent = `S01E01 diventa S${pad(1 + so)}E${pad(1 + eo)}${where}; le altre stagioni si spostano allo stesso modo.`;
 }
 
 async function libSave() {

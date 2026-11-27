@@ -189,17 +189,11 @@ def test_both_failures_are_reported_together(monkeypatch):
 
 # ── Wiring ────────────────────────────────────────────────────────────────────
 
-def test_the_anime_path_has_no_fallback_to_offer():
-    """An anime here has no TMDB id and its embed lives elsewhere.
-
-    Pinned as a signature check: quietly adding the parameter for symmetry would
-    give AnimeUnity a fallback that cannot work.
-    """
+def test_tmdb_fallback_parameters_are_wired():
     import inspect
 
     from app.jobs import job_manager
 
-    assert "tmdb_id" not in inspect.signature(job_manager.submit_anime_episode).parameters
     assert "tmdb_id" in inspect.signature(job_manager.submit_film).parameters
     assert "tmdb_id" in inspect.signature(job_manager.submit_episode).parameters
 

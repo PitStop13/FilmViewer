@@ -47,8 +47,6 @@ CASES = [
      {"tv_id": 1, "slug": "x", "tv_name": "x", "season": 1}),
     ((Permission.DOWNLOAD,), "POST", "/api/download/series",
      {"tv_id": 1, "slug": "x", "tv_name": "x"}),
-    ((Permission.DOWNLOAD,), "POST", "/api/download/anime-all",
-     {"anime_id": "1", "anime_name": "x"}),
     ((Permission.REQUEST, Permission.DOWNLOAD), "GET",
      "/api/search?q=abc&domain=example.test", None),
     ((Permission.REQUEST, Permission.DOWNLOAD), "GET", "/api/home", None),
@@ -235,6 +233,8 @@ def test_public_allowlist_stays_small():
     assert PUBLIC_PATHS == {
         "/login",
         "/favicon.ico",
+        "/manifest.webmanifest",
+        "/sw.js",
         "/api/auth/status",
         "/api/auth/setup",
         "/api/auth/login",

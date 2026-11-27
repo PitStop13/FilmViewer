@@ -27,7 +27,6 @@ MAX_BODY_CHARS = 1800
 _BATCH_TITLES = {
     "season": ("Stagione completata", "Stagione completata con errori", "Stagione non scaricata"),
     "series": ("Serie completata", "Serie completata con errori", "Serie non scaricata"),
-    "anime_all": ("Anime completato", "Anime completato con errori", "Anime non scaricato"),
 }
 
 

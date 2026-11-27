@@ -7,6 +7,10 @@
   const confirmGroup = document.getElementById("confirm-pwd-group");
   const confirmInput = document.getElementById("auth-password-confirm");
   const alertBox = document.getElementById("auth-alert");
+  const attemptsBox = document.getElementById("auth-attempts-box");
+  const attemptsLabel = document.getElementById("auth-attempts-label");
+  const attemptsCount = document.getElementById("auth-attempts-count");
+  const attemptsBar = document.getElementById("auth-attempts-bar");
   const setupBanner = document.getElementById("setup-banner");
   const title = document.getElementById("auth-title");
   const hint = document.getElementById("auth-hint");
@@ -15,6 +19,32 @@
   const btnSpinner = document.getElementById("btn-spinner");
 
   let isSetupMode = false;
+
+  function showAttempts(body) {
+    if (!attemptsBox || !body || typeof body.attempts_used !== "number") {
+      if (attemptsBox) attemptsBox.style.display = "none";
+      return;
+    }
+    const max = body.max_attempts || 10;
+    const used = Math.min(max, Math.max(0, body.attempts_used));
+    const rem = Math.max(0, body.attempts_remaining ?? (max - used));
+    const pct = Math.round((used / max) * 100);
+    const critical = !!body.locked || rem <= 3;
+
+    attemptsBox.classList.toggle("is-critical", critical);
+    attemptsBox.style.display = "block";
+    if (attemptsLabel) {
+      attemptsLabel.textContent = body.locked
+        ? "Account bloccato per sicurezza"
+        : `Tentativi rimasti prima del blocco: ${rem}`;
+    }
+    if (attemptsCount) {
+      attemptsCount.textContent = `${used} / ${max}`;
+    }
+    if (attemptsBar) {
+      attemptsBar.style.width = `${pct}%`;
+    }
+  }
 
   function showAlert(message, isInfo) {
     if (!message) {
@@ -70,6 +100,7 @@
   form.addEventListener("submit", async function (e) {
     e.preventDefault();
     showAlert(null);
+    showAttempts(null);
 
     const username = (usernameInput.value || "").trim();
     const password = (passwordInput.value || "").trim();
@@ -113,6 +144,7 @@
       if (!res.ok) {
         const errorMsg = body.detail || (isSetupMode ? "Errore durante la configurazione" : "Nome utente o password non corretti");
         showAlert(errorMsg);
+        showAttempts(body);
         setSubmitting(false);
         return;
       }

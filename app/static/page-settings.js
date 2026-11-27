@@ -872,9 +872,11 @@ function renderUsersList() {
     const roleBadge = u.is_admin
       ? '<span class="badge bg-purple-lt"><i class="ti ti-shield-check me-1"></i>Admin (Scarica)</span>'
       : '<span class="badge bg-secondary-lt"><i class="ti ti-eye me-1"></i>Utente (Solo Streaming)</span>';
-    const statusBadge = u.enabled
-      ? '<span class="badge bg-success-lt">Attivo</span>'
-      : '<span class="badge bg-danger-lt">Disattivato</span>';
+    const statusBadge = u.is_locked
+      ? '<span class="badge bg-danger-lt" title="Bloccato per 10 tentativi errati">Bloccato (10/10)</span>'
+      : (u.enabled
+        ? '<span class="badge bg-success-lt">Attivo</span>'
+        : '<span class="badge bg-danger-lt">Disattivato</span>');
 
     const lastLogin = u.last_login_at
       ? new Date(u.last_login_at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })
@@ -1061,7 +1063,7 @@ async function submitUserModal() {
 }
 
 async function confirmDeleteUser(userId, username) {
-  if (!confirm(`Sei sicuro di voler eliminare l'account di '${username}'?\nVerranno eliminati anche i suoi progressi di visione.`)) {
+  if (!await scConfirm(`Eliminare l'account di '${username}'? Verranno eliminati anche i suoi progressi di visione.`)) {
     return;
   }
 

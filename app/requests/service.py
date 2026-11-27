@@ -31,8 +31,6 @@ def _pool():
 def _label(request: models.Request) -> str:
     if request.media_type == resolver.EPISODE:
         return f"{request.title} S{request.season:02d}E{request.episode_number}"
-    if request.media_type == resolver.ANIME:
-        return f"{request.title} E{request.episode_number}"
     return request.title
 
 

@@ -95,15 +95,6 @@ def test_a_film_claims_only_its_own_folder(root):
     assert library.folders("streamingcommunity", "film", "1234") == ["Dune (2021)"]
 
 
-def test_an_anime_film_claims_only_its_own_folder(root):
-    _write(root / "Akira" / "Akira.mkv")
-    path = _write(root / "Akira (1988)" / "Akira.mkv")
-
-    library.on_job_finished(_job(path, kind="anime", title="Akira", year="1988"))
-
-    assert library.folders("animeunity", "anime", "1234") == ["Akira (1988)"]
-
-
 @pytest.mark.parametrize("status", ["error", "cancelled"])
 def test_only_a_finished_download_is_filed(root, status):
     path = _write(root / "I Simpson (1989)" / "Season 10" / "I Simpson S10E01.mkv")
@@ -175,16 +166,6 @@ def test_a_half_written_file_does_not_count(root):
     assert resolver.existing_file(request) is None
 
 
-def test_an_anime_renamed_at_the_source_is_still_found(root):
-    old = _write(root / "Naruto (2002)" / "Season 01" / "Naruto S01E12.mkv")
-    library.record("animeunity", "anime", "55", "Naruto (2002)", "download")
-
-    request = _request(source="animeunity", media_type="anime", external_id="55",
-                       title="Naruto ITA", year="2002", season=None,
-                       episode_number="12", anime_type="tv")
-    assert resolver.existing_file(request) == old
-
-
 def test_a_missing_registered_folder_is_skipped(root):
     library.record("streamingcommunity", "episode", "1234", "Sparita", "download")
     assert resolver.existing_file(_request(title="The Simpsons")) is None
@@ -226,7 +207,6 @@ def test_episode_keys_agree_across_padding(season, episode, expected):
 @pytest.mark.parametrize("params, expected", [
     ({"id": 12}, "12"),
     ({"tv_id": 34}, "34"),
-    ({"anime_id": "56"}, "56"),
     ({}, None),
 ])
 def test_a_scheduled_entry_yields_its_id(params, expected):
@@ -349,31 +329,6 @@ def test_an_automatic_filing_does_not_decide(root):
     assert "I Simpson (1989)" in resolver.destination_path(request)
 
 
-def test_anime_parts_land_in_one_series(root):
-    """Attack on Titan: a separate title per part at the source, one series here."""
-    _assoc(root, "L'attacco dei giganti (2013)", media_type="anime", external_id="30",
-           source="animeunity", season_offset=2, episode_offset=12)
-    request = _request(source="animeunity", media_type="anime", external_id="30",
-                       title="Shingeki no Kyojin 3 Part 2", year="2019", season=None,
-                       episode_number="1", anime_type="tv")
-
-    expected = root / "L'attacco dei giganti (2013)" / "Season 03" / "L'attacco dei giganti S03E13.mkv"
-    assert resolver.destination_path(request) == str(expected)
-
-    _write(expected)
-    assert resolver.existing_file(request) == str(expected)
-
-
-def test_an_anime_part_in_season_one_keeps_the_anime_templates(root):
-    _assoc(root, "Naruto", media_type="anime", external_id="5", source="animeunity")
-    request = _request(source="animeunity", media_type="anime", external_id="5",
-                       title="Naruto ITA", year="2002", season=None, episode_number="3",
-                       anime_type="tv")
-
-    assert resolver.destination_path(request) == str(
-        root / "Naruto" / "Season 01" / "Naruto S01E03.mkv")
-
-
 def test_a_manual_film_folder_is_where_the_film_goes(root):
     _assoc(root, "Il Padrino (1972)", media_type="film")
     request = _request(media_type="film", title="The Godfather", season=None,
@@ -393,10 +348,10 @@ def test_a_manual_folder_that_vanished_falls_back_to_the_name(root):
 
 def test_the_download_itself_uses_the_same_placement(root):
     """The check and the download must not disagree about where a file is."""
-    _assoc(root, "L'attacco dei giganti", media_type="anime", external_id="30",
-           source="animeunity", season_offset=1)
+    _assoc(root, "L'attacco dei giganti", media_type="episode", external_id="30",
+           source="streamingcommunity", season_offset=1)
 
-    placed = library.destination("anime", "30", root=str(root), episode="4")
+    placed = library.destination("episode", "30", root=str(root), season=1, episode="4")
 
     assert placed == str(root / "L'attacco dei giganti" / "Season 02" / "L'attacco dei giganti S02E04.mkv")
 

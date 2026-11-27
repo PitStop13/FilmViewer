@@ -189,3 +189,64 @@ def test_update_own_admin_user(client):
     assert new_login.status_code == 200
     assert new_login.json()["user"]["username"] == "newadmin"
 
+
+def test_non_admin_locks_out_after_10_failed_logins_and_admin_can_unlock(client):
+    models.set_setting(models.SETTING_AUTH_MODE, "local")
+    admin = models.create_local_user("admin", "adminpwd", is_admin=True)
+    user = models.create_local_user("viewer", "correctpw", is_admin=False)
+
+    # First 9 failed attempts increment the counter and return 401
+    for attempt in range(1, models.MAX_FAILED_LOGIN_ATTEMPTS):
+        res = client.post("/api/auth/login", json={"username": "viewer", "password": "wrong"})
+        assert res.status_code == 401
+        data = res.json()
+        assert data["attempts_used"] == attempt
+        assert data["attempts_remaining"] == models.MAX_FAILED_LOGIN_ATTEMPTS - attempt
+        assert data["locked"] is False
+
+    # 10th attempt locks the account (403)
+    tenth = client.post("/api/auth/login", json={"username": "viewer", "password": "wrong"})
+    assert tenth.status_code == 403
+    assert tenth.json()["locked"] is True
+    assert tenth.json()["attempts_remaining"] == 0
+
+    locked_user = models.get_user(user.id)
+    assert locked_user.enabled is False
+    assert locked_user.is_locked is True
+
+    # Even the right password cannot log in while locked
+    retry_good = client.post("/api/auth/login", json={"username": "viewer", "password": "correctpw"})
+    assert retry_good.status_code == 403
+    assert retry_good.json()["locked"] is True
+
+    # Admin re-enables the user, resetting the failure counter
+    adm_login = client.post("/api/auth/login", json={"username": "admin", "password": "adminpwd"})
+    csrf = adm_login.json()["csrf_token"]
+    unlock_res = client.put(
+        f"/api/users/{user.id}",
+        json={"enabled": True},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert unlock_res.status_code == 200
+    assert unlock_res.json()["is_locked"] is False
+    assert unlock_res.json()["failed_login_attempts"] == 0
+
+    client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf})
+    ok_login = client.post("/api/auth/login", json={"username": "viewer", "password": "correctpw"})
+    assert ok_login.status_code == 200
+
+
+def test_admin_is_never_locked_out_on_failed_logins(client):
+    models.set_setting(models.SETTING_AUTH_MODE, "local")
+    admin = models.create_local_user("rootadmin", "adminsecret", is_admin=True)
+
+    for _ in range(15):
+        res = client.post("/api/auth/login", json={"username": "rootadmin", "password": "bad"})
+        assert res.status_code == 401
+
+    assert models.get_user(admin.id).enabled is True
+    assert models.get_user(admin.id).is_locked is False
+
+    ok = client.post("/api/auth/login", json={"username": "rootadmin", "password": "adminsecret"})
+    assert ok.status_code == 200
+

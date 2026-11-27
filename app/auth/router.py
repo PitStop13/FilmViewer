@@ -3,6 +3,7 @@
 import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import __version__
@@ -99,7 +100,11 @@ def setup_admin(body: SetupRequest, response: Response):
 
 @router.post("/login")
 def login(body: LoginRequest, response: Response):
-    """Local user login with username and password."""
+    """Local user login with username and password.
+
+    Non-admin users are locked after 10 consecutive wrong password attempts;
+    administrators are never locked out.
+    """
     username = (body.username or "").strip()
     password = (body.password or "").strip()
 
@@ -107,9 +112,76 @@ def login(body: LoginRequest, response: Response):
         raise HTTPException(status_code=422, detail="Inserisci nome utente e password")
 
     user = models.get_user_by_username(username)
-    if not user or not user.enabled or not models.verify_password(password, user.password_hash):
-        logger.warning("Failed login attempt for username '%s'", username)
+    if not user:
+        logger.warning("Failed login attempt for unknown username '%s'", username)
         raise HTTPException(status_code=401, detail="Nome utente o password non corretti")
+
+    if not user.enabled:
+        if user.is_locked:
+            logger.warning("Login attempt on locked non-admin user '%s'", username)
+            return JSONResponse(
+                {
+                    "detail": (
+                        f"Account bloccato dopo {models.MAX_FAILED_LOGIN_ATTEMPTS} tentativi errati. "
+                        "Contatta un amministratore per sbloccarlo."
+                    ),
+                    "locked": True,
+                    "attempts_used": user.failed_login_attempts,
+                    "attempts_remaining": 0,
+                    "max_attempts": models.MAX_FAILED_LOGIN_ATTEMPTS,
+                },
+                status_code=403,
+            )
+        logger.warning("Login attempt on disabled user '%s'", username)
+        return JSONResponse(
+            {
+                "detail": "Account disabilitato. Contatta un amministratore.",
+                "locked": True,
+            },
+            status_code=403,
+        )
+
+    if not models.verify_password(password, user.password_hash):
+        if user.is_admin:
+            logger.warning("Failed login attempt for admin '%s' (no lockout)", username)
+            raise HTTPException(status_code=401, detail="Nome utente o password non corretti")
+
+        attempts, locked = models.record_failed_login(user.id)
+        remaining = max(0, models.MAX_FAILED_LOGIN_ATTEMPTS - attempts)
+        logger.warning(
+            "Failed login attempt for non-admin '%s': %d/%d (locked=%s)",
+            username, attempts, models.MAX_FAILED_LOGIN_ATTEMPTS, locked,
+        )
+        if locked:
+            return JSONResponse(
+                {
+                    "detail": (
+                        f"Hai sbagliato la password {models.MAX_FAILED_LOGIN_ATTEMPTS} volte. "
+                        "Il tuo account è stato bloccato: contatta un amministratore per riattivarlo."
+                    ),
+                    "locked": True,
+                    "attempts_used": attempts,
+                    "attempts_remaining": 0,
+                    "max_attempts": models.MAX_FAILED_LOGIN_ATTEMPTS,
+                },
+                status_code=403,
+            )
+        return JSONResponse(
+            {
+                "detail": (
+                    f"Password errata. Hai ancora {remaining} tentativ{'o' if remaining == 1 else 'i'} "
+                    f"su {models.MAX_FAILED_LOGIN_ATTEMPTS} prima del blocco dell'account."
+                ),
+                "locked": False,
+                "attempts_used": attempts,
+                "attempts_remaining": remaining,
+                "max_attempts": models.MAX_FAILED_LOGIN_ATTEMPTS,
+            },
+            status_code=401,
+        )
+
+    if user.failed_login_attempts:
+        models.reset_failed_login(user.id)
 
     raw_token, csrf_token = sessions.create_session(user.id)
     _set_session_cookie(response, raw_token)

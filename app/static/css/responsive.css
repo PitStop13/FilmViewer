@@ -4,6 +4,14 @@
     @media (max-width: 991px) {
       .btn-icon-mobile { display: flex; }
 
+      .mobile-bottom-nav {
+        display: flex !important;
+      }
+
+      .page-wrapper {
+        padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+      }
+
       aside.navbar {
         position: fixed !important;
         top: 0;

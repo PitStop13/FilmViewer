@@ -49,8 +49,7 @@ logger = logging.getLogger(__name__)
 
 FILM = "film"
 EPISODE = "episode"
-ANIME = "anime"
-MEDIA_TYPES = (FILM, EPISODE, ANIME)
+MEDIA_TYPES = (FILM, EPISODE)
 
 DOWNLOAD = "download"
 MATCHED = "matched"
@@ -58,9 +57,8 @@ MANUAL = "manual"
 REJECTED = "rejected"
 
 # A job knows its kind, not its source: every film and series comes from
-# StreamingCommunity, every anime from AnimeUnity.
-SOURCE_BY_KIND = {FILM: "streamingcommunity", EPISODE: "streamingcommunity",
-                  ANIME: "animeunity"}
+# StreamingCommunity.
+SOURCE_BY_KIND = {FILM: "streamingcommunity", EPISODE: "streamingcommunity"}
 
 # How long a folder may be missing, from a library that could be read, before
 # its association is forgotten.
@@ -322,10 +320,9 @@ def shift_episode(episode, offset: int) -> str | None:
 def placed_numbers(association: Association, media_type: str, season, episode):
     """Where a title's own (season, episode) lands inside this folder.
 
-    An anime has no seasons at its source — everything is season 1 — so its
-    season is 1 plus the offset. None when the numbers cannot be placed.
+    None when the numbers cannot be placed.
     """
-    native = 1 if media_type == ANIME else int(season or 1)
+    native = int(season or 1)
     placed_season = native + association.season_offset
     placed_episode = shift_episode(episode, association.episode_offset)
     if placed_season < 0 or placed_episode is None:
@@ -429,10 +426,9 @@ def locate(folders_held: list[Held], media_type: str, *, season=None, episode=No
         stem = os.path.splitext(path)[0]
         return next((stem + ext for ext in extensions if os.path.exists(stem + ext)), None)
 
-    anime = media_type == ANIME
     for h in folders_held:
         if single_file:
-            found = present(paths.placed_single_path(h.path, year, anime=anime))
+            found = present(paths.placed_single_path(h.path, year))
             found = found or next(iter(_video_files(h.path, depth=1)), None)
             if found:
                 return found
@@ -440,7 +436,7 @@ def locate(folders_held: list[Held], media_type: str, *, season=None, episode=No
         placed = placed_numbers(h.association, media_type, season, episode)
         if placed is None:
             continue
-        found = present(paths.placed_episode_path(h.path, placed[0], placed[1], anime=anime))
+        found = present(paths.placed_episode_path(h.path, placed[0], placed[1]))
         found = found or h.files.get(episode_key(*placed))
         if found:
             return found
@@ -475,13 +471,12 @@ def destination(kind: str, external_id, *, root: str, season=None, episode=None,
                        if h.association.origin == MANUAL), None)
         if chosen is None:
             return None
-        anime = kind == ANIME
         if single_file:
-            return paths.placed_single_path(chosen.path, year, anime=anime, container=container)
+            return paths.placed_single_path(chosen.path, year, container=container)
         placed = placed_numbers(chosen.association, kind, season, episode)
         if placed is None:
             return None
-        return paths.placed_episode_path(chosen.path, placed[0], placed[1], anime=anime,
+        return paths.placed_episode_path(chosen.path, placed[0], placed[1],
                                          container=container)
     except Exception:
         logger.exception("Cannot read the association for %s %s; using the default path",
@@ -527,12 +522,9 @@ def file_download(job) -> None:
     record(source, kind, job.external_id, folder, DOWNLOAD,
            title=job.media_label, anchor_size=size)
 
-    # Title/file is a film or an anime film; title/season/file is a series.
-    # Read off the path because the job does not carry the anime's type, and
-    # the path is what was actually written.
     if len(parts) < 3 or not job.media_label:
         return
-    folder_for = paths.anime_folder if kind == ANIME else paths.series_folder
+    folder_for = paths.series_folder
     rejected = rejected_folders(source, kind, job.external_id)
     years = resolver.series_years(root, job.media_label, job.year, folder_for, exclude=rejected)
     for year in years[1:]:

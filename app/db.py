@@ -614,6 +614,41 @@ _V15_FAVORITES = [
 ]
 
 
+_V16_LOCKOUT_AND_JOBS = [
+    "ALTER TABLE jf_user ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0",
+    "INSERT INTO jf_setting(key, value) VALUES('auth_mode', 'local') ON CONFLICT(key) DO UPDATE SET value = 'local'",
+    """
+    CREATE TABLE IF NOT EXISTS download_jobs (
+        job_id          TEXT PRIMARY KEY,
+        title           TEXT NOT NULL,
+        type            TEXT NOT NULL,
+        status          TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        scheduled_at    TEXT,
+        schedule_id     TEXT,
+        error           TEXT,
+        output_path     TEXT,
+        progress_json   TEXT,
+        phases_json     TEXT,
+        batch_id        TEXT,
+        batch_kind      TEXT,
+        batch_label     TEXT,
+        user_id         INTEGER,
+        media_label     TEXT,
+        year            TEXT,
+        season          INTEGER,
+        episode_number  TEXT,
+        external_id     TEXT,
+        call_type       TEXT,
+        call_params_json TEXT,
+        retries         INTEGER NOT NULL DEFAULT 0,
+        updated_at      TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_download_jobs_created ON download_jobs(created_at DESC)",
+]
+
+
 Migration = list[str] | Callable[[sqlite3.Connection, bool], None]
 
 MIGRATIONS: list[Migration] = [
@@ -632,6 +667,7 @@ MIGRATIONS: list[Migration] = [
     _V13_WATCH_HISTORY,
     _V14_USER_THEME,
     _V15_FAVORITES,
+    _V16_LOCKOUT_AND_JOBS,
 ]
 
 

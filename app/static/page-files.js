@@ -24,6 +24,54 @@ let _allVisiblePaths = [];  // flat list of visible paths for shift-click range
 let _lastSelectedIndex = -1;
 let _fmSearchActive = false;
 let _fmSearchTimeout = null;
+let _currentRoot = 'videos';
+let _rootsList = [];
+let _moveModalCtx = null;   // { paths: string[], destRoot: string, destDirPath: string }
+
+function _rootQuery(extra = {}) {
+  const params = { ...extra };
+  if (_currentRoot && _currentRoot !== 'videos') params.root = _currentRoot;
+  return params;
+}
+
+function _rootQs() {
+  return (_currentRoot && _currentRoot !== 'videos') ? `?root=${encodeURIComponent(_currentRoot)}` : '';
+}
+
+function _isDescendantOrSelf(destRoot, destDirPath, srcPaths) {
+  if (destRoot !== _currentRoot) return false;
+  return srcPaths.some(p => destDirPath === p || destDirPath.startsWith(p + '/'));
+}
+
+function _renderRootsBar() {
+  const bar = document.getElementById('fm-roots-bar');
+  if (!bar) return;
+  if (!_rootsList || _rootsList.length <= 1) {
+    bar.style.display = 'none';
+    bar.innerHTML = '';
+    return;
+  }
+  bar.style.display = 'flex';
+  bar.innerHTML = _rootsList.map(r => {
+    const active = r.id === _currentRoot ? 'active' : '';
+    const icon = r.id === 'film' ? 'ti-movie' : (r.id === 'tv' ? 'ti-device-tv' : 'ti-folder-filled');
+    return `<button type="button" class="fm-root-pill ${active}" data-fm-root="${escapeHtml(r.id)}" title="${escapeHtml(r.path)}">
+      <i class="ti ${icon}"></i><span>${escapeHtml(r.label)}</span>
+    </button>`;
+  }).join('');
+}
+
+function selectFileRoot(rootId) {
+  if (!rootId || rootId === _currentRoot) return;
+  _currentRoot = rootId;
+  _cachedTree = null;
+  _selectedPaths.clear();
+  _expandedFolders.clear();
+  _lastSelectedIndex = -1;
+  _renderRootsBar();
+  if (typeof syncHash === 'function') syncHash();
+  loadFiles();
+}
 
 function setupFileManager() {
   // ── Drag & Drop (supports multi-drag) ──
@@ -31,37 +79,34 @@ function setupFileManager() {
     const row = e.target.closest('[data-drag-path]');
     if (!row) return;
     const path = row.dataset.dragPath;
-    // If dragged item is selected, drag all selected; otherwise just the one
     if (_selectedPaths.has(path) && _selectedPaths.size > 1) {
       _draggedPaths = [..._selectedPaths];
     } else {
       _draggedPaths = [path];
     }
-    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', _draggedPaths.join('\n'));
-    // Visual: mark all dragged rows
     _draggedPaths.forEach(p => {
       const el = document.querySelector(`[data-drag-path="${CSS.escape(p)}"]`);
       if (el) el.classList.add('dragging');
     });
   });
   document.addEventListener('dragend', () => {
-    document.querySelectorAll('.dragging').forEach(el=>el.classList.remove('dragging'));
-    document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));
-    _draggedPaths=[];
+    document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+    document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+    _draggedPaths = [];
   });
   document.addEventListener('dragover', (e) => {
     if (!e.target.closest('.fm-drop-zone')) return;
-    e.preventDefault(); e.dataTransfer.dropEffect='move';
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
   });
   document.addEventListener('dragenter', (e) => {
     const zone = e.target.closest('.fm-drop-zone');
     if (!zone || !_draggedPaths.length) return;
     const dest = zone.dataset.dropPath;
-    // Prevent dropping into any of the dragged items
-    if (_draggedPaths.some(p => dest===p || dest.startsWith(p+'/'))) return;
+    if (_draggedPaths.some(p => dest === p || dest.startsWith(p + '/'))) return;
     e.preventDefault();
-    document.querySelectorAll('.drag-over').forEach(el=>el.classList.remove('drag-over'));
+    document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
     zone.classList.add('drag-over');
   });
   document.addEventListener('dragleave', (e) => {
@@ -73,27 +118,42 @@ function setupFileManager() {
     if (!zone) return;
     e.preventDefault(); zone.classList.remove('drag-over');
     const destDirPath = zone.dataset.dropPath;
-    if (!_draggedPaths.length||destDirPath===undefined) return;
-    if (_draggedPaths.some(p => destDirPath===p||destDirPath.startsWith(p+'/'))) return;
+    if (!_draggedPaths.length || destDirPath === undefined) return;
+    if (_draggedPaths.some(p => destDirPath === p || destDirPath.startsWith(p + '/'))) return;
     if (_draggedPaths.length > 1) {
-      batchMoveToPath(_draggedPaths, destDirPath);
+      batchMoveToPath(_draggedPaths, destDirPath, _currentRoot);
     } else {
       const name = _draggedPaths[0].split(/[/\\]/).pop();
-      moveToPath(_draggedPaths[0], name, destDirPath);
+      moveToPath(_draggedPaths[0], name, destDirPath, _currentRoot);
     }
-    _draggedPaths=[];
+    _draggedPaths = [];
   });
 
   // ── Click handlers ──
   document.addEventListener('click', (e) => {
-    // Checkbox toggle
+    const rootPill = e.target.closest('[data-fm-root]');
+    if (rootPill) {
+      selectFileRoot(rootPill.dataset.fmRoot);
+      return;
+    }
+
+    const moveFolderItem = e.target.closest('.fm-move-folder-item');
+    if (moveFolderItem && !moveFolderItem.disabled && _moveModalCtx) {
+      _moveModalCtx.destRoot = moveFolderItem.dataset.destRoot;
+      _moveModalCtx.destDirPath = moveFolderItem.dataset.destPath;
+      document.querySelectorAll('#fm-move-folder-list .fm-move-folder-item').forEach(btn => btn.classList.remove('is-selected'));
+      moveFolderItem.classList.add('is-selected');
+      const confirmBtn = document.getElementById('fm-move-confirm-btn');
+      if (confirmBtn) confirmBtn.disabled = false;
+      return;
+    }
+
     const check = e.target.closest('.fm-check');
     if (check) {
       e.stopPropagation();
       const path = check.dataset.selectPath;
       const idx = _allVisiblePaths.indexOf(path);
       if (e.shiftKey && _lastSelectedIndex >= 0 && idx >= 0) {
-        // Shift-click: range select
         const start = Math.min(_lastSelectedIndex, idx);
         const end = Math.max(_lastSelectedIndex, idx);
         for (let i = start; i <= end; i++) {
@@ -108,13 +168,17 @@ function setupFileManager() {
       return;
     }
 
-    // Folder toggle
     const toggle = e.target.closest('.fm-toggle');
     if (toggle) {
       const path = toggle.dataset.folderPath;
       if (_expandedFolders.has(path)) _expandedFolders.delete(path);
       else _expandedFolders.add(path);
       if (_cachedTree) renderFileTree(_cachedTree);
+      return;
+    }
+    const moveBtn = e.target.closest('[data-move-path]');
+    if (moveBtn && moveBtn.closest('#files-left-pane')) {
+      openMoveModal([moveBtn.dataset.movePath], moveBtn.dataset.moveName);
       return;
     }
     const renameBtn = e.target.closest('[data-rename-path]');
@@ -131,11 +195,9 @@ function setupFileManager() {
 
   // ── Batch toolbar buttons ──
   const batchMoveBtn = document.getElementById('fm-batch-move-btn');
-  if (batchMoveBtn) batchMoveBtn.addEventListener('click', async () => {
+  if (batchMoveBtn) batchMoveBtn.addEventListener('click', () => {
     if (!_selectedPaths.size) return;
-    const dest = await scPrompt('Percorso cartella di destinazione (vuoto = radice):','');
-    if (dest === null) return;
-    batchMoveToPath([..._selectedPaths], dest);
+    openMoveModal([..._selectedPaths], `${_selectedPaths.size} elementi selezionati`);
   });
   const batchDeleteBtn = document.getElementById('fm-batch-delete-btn');
   if (batchDeleteBtn) batchDeleteBtn.addEventListener('click', async () => {
@@ -159,19 +221,77 @@ function setupFileManager() {
   }
 }
 
+async function openMoveModal(paths, label) {
+  if (!paths || !paths.length) return;
+  _moveModalCtx = { paths, destRoot: null, destDirPath: null };
+  const titleEl = document.getElementById('fm-move-modal-title');
+  const subEl = document.getElementById('fm-move-modal-sub');
+  const listEl = document.getElementById('fm-move-folder-list');
+  const confirmBtn = document.getElementById('fm-move-confirm-btn');
+  if (titleEl) titleEl.innerHTML = `<i class="ti ti-folder-symlink me-2"></i>Sposta ${escapeHtml(label || '')}`;
+  if (subEl) subEl.textContent = `Seleziona la cartella di destinazione per ${paths.length} ${paths.length === 1 ? 'elemento' : 'elementi'}:`;
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (listEl) listEl.innerHTML = '<div class="text-center py-4 text-muted small"><div class="spinner-border spinner-border-sm me-2"></div>Caricamento cartelle...</div>';
+  showModal('fm-move-modal');
+
+  try {
+    const roots = await api.get('/api/files/folders');
+    if (!listEl) return;
+    const htmlParts = [];
+    for (const r of roots) {
+      if (!r.exists) continue;
+      const rootDisabled = _isDescendantOrSelf(r.id, '', paths) ? 'disabled' : '';
+      htmlParts.push(`
+        <button type="button" class="fm-move-folder-item fw-semibold" data-dest-root="${escapeHtml(r.id)}" data-dest-path="" ${rootDisabled}>
+          <i class="ti ti-home text-primary"></i>
+          <span>${escapeHtml(r.label)} (radice)</span>
+        </button>
+      `);
+      const renderDirs = (dirs, depth) => {
+        for (const d of dirs || []) {
+          const disabled = _isDescendantOrSelf(r.id, d.path, paths) ? 'disabled' : '';
+          htmlParts.push(`
+            <button type="button" class="fm-move-folder-item" style="padding-left:${16 + depth * 18}px"
+                    data-dest-root="${escapeHtml(r.id)}" data-dest-path="${escapeHtml(d.path)}" ${disabled}>
+              <i class="ti ti-folder text-yellow"></i>
+              <span class="text-truncate">${escapeHtml(d.name)}</span>
+            </button>
+          `);
+          if (d.children && d.children.length) renderDirs(d.children, depth + 1);
+        }
+      };
+      renderDirs(r.dirs, 1);
+    }
+    listEl.innerHTML = htmlParts.length ? htmlParts.join('') : '<div class="text-center py-4 text-muted small">Nessuna cartella disponibile</div>';
+  } catch (e) {
+    if (listEl) listEl.innerHTML = `<div class="text-danger text-center py-4 small">${escapeHtml(errText(e, 'Errore caricamento cartelle'))}</div>`;
+  }
+}
+
+async function confirmMoveModal() {
+  if (!_moveModalCtx || _moveModalCtx.destDirPath === null) return;
+  const { paths, destRoot, destDirPath } = _moveModalCtx;
+  hideModal('fm-move-modal');
+  if (paths.length === 1) {
+    const name = paths[0].split(/[/\\]/).pop();
+    await moveToPath(paths[0], name, destDirPath, destRoot);
+  } else {
+    await batchMoveToPath(paths, destDirPath, destRoot);
+  }
+  _moveModalCtx = null;
+}
+
 function syncSelectionUI() {
-  // Update checkboxes and row highlights
   document.querySelectorAll('.fm-check').forEach(cb => {
     const path = cb.dataset.selectPath;
     cb.checked = _selectedPaths.has(path);
     const row = cb.closest('.fm-row');
     if (row) row.classList.toggle('fm-selected', _selectedPaths.has(path));
   });
-  // Update toolbar
   const bar = document.getElementById('fm-selection-bar');
   const count = document.getElementById('fm-selection-count');
   if (bar) bar.style.visibility = _selectedPaths.size ? '' : 'hidden';
-  if (count) count.textContent = `${_selectedPaths.size} selezionat${_selectedPaths.size===1?'o':'i'}`;
+  if (count) count.textContent = `${_selectedPaths.size} selezionat${_selectedPaths.size === 1 ? 'o' : 'i'}`;
 }
 
 function onFmSearchInput(value) {
@@ -207,8 +327,8 @@ async function searchFiles(query) {
   _fmSearchActive = true;
   pane.innerHTML = '<div class="text-center py-4 text-muted" style="font-size:13px"><div class="spinner-border spinner-border-sm me-2"></div>Ricerca...</div>';
   try {
-    renderSearchResults(await api.get('/api/files/search', {q: query}), query);
-  } catch(e) {
+    renderSearchResults(await api.get('/api/files/search', _rootQuery({ q: query })), query);
+  } catch (e) {
     pane.innerHTML = `<div class="text-danger text-center py-4 px-3">${escapeHtml(errText(e, 'Errore ricerca'))}</div>`;
   }
 }
@@ -226,6 +346,7 @@ function renderSearchResults(results, query) {
     return;
   }
 
+  const dlQs = _rootQs();
   const frag = document.createDocumentFragment();
   results.forEach(item => {
     _allVisiblePaths.push(item.path);
@@ -249,6 +370,7 @@ function renderSearchResults(results, query) {
         <span class="fm-name">${escapeHtml(item.name)}</span>
         ${pathMeta}
         <div class="fm-actions">
+          <button class="btn btn-sm btn-outline-secondary" data-move-path="${escapeHtml(item.path)}" data-move-name="${escapeHtml(item.name)}" title="Sposta"><i class="ti ti-folder-symlink"></i></button>
           <button class="btn btn-sm btn-outline-secondary" data-rename-path="${escapeHtml(item.path)}" data-rename-name="${escapeHtml(item.name)}"><i class="ti ti-pencil"></i></button>
           <button class="btn btn-sm btn-outline-danger" data-delete-path="${escapeHtml(item.path)}" data-delete-name="${escapeHtml(item.name)}" data-delete-dir="1"><i class="ti ti-trash"></i></button>
         </div>`;
@@ -263,8 +385,9 @@ function renderSearchResults(results, query) {
         <span class="fm-meta">${size}</span>
         <div class="fm-actions">
           ${playable ? `<button class="btn btn-sm btn-outline-primary" data-play-path="${escapeHtml(item.path)}" data-play-name="${escapeHtml(item.name)}"><i class="ti ti-player-play"></i></button>` : ''}
+          <button class="btn btn-sm btn-outline-secondary" data-move-path="${escapeHtml(item.path)}" data-move-name="${escapeHtml(item.name)}" title="Sposta"><i class="ti ti-folder-symlink"></i></button>
           <button class="btn btn-sm btn-outline-secondary" data-rename-path="${escapeHtml(item.path)}" data-rename-name="${escapeHtml(item.name)}"><i class="ti ti-pencil"></i></button>
-          <a class="btn btn-sm btn-outline-secondary" href="/api/files/download/${encodeURI(item.path)}"><i class="ti ti-download"></i></a>
+          <a class="btn btn-sm btn-outline-secondary" href="/api/files/download/${encodeURI(item.path)}${dlQs}"><i class="ti ti-download"></i></a>
           <button class="btn btn-sm btn-outline-danger" data-delete-path="${escapeHtml(item.path)}" data-delete-name="${escapeHtml(item.name)}"><i class="ti ti-trash"></i></button>
         </div>`;
     }
@@ -287,27 +410,31 @@ function renderSearchResults(results, query) {
 async function loadFiles() {
   const pane = document.getElementById('files-left-pane');
   if (!pane) return;
-  // Not awaited: the free-space readout is an aside, and stat'ing a sleeping
-  // NFS mount must not hold up the file list.
   loadDiskUsage();
-  // If search is active, refresh search results instead of reloading the tree
+  api.get('/api/files/roots').then(roots => {
+    _rootsList = Array.isArray(roots) ? roots : [];
+    if (_rootsList.length && !_rootsList.some(r => r.id === _currentRoot)) {
+      _currentRoot = 'videos';
+    }
+    _renderRootsBar();
+  }).catch(() => {});
+
   const searchInput = document.getElementById('fm-search-input');
   if (_fmSearchActive && searchInput && searchInput.value.trim().length >= 2) {
     return searchFiles(searchInput.value.trim());
   }
-  // Show skeleton while loading
   if (!_cachedTree) {
     let skeletonHtml = '';
     for (let i = 0; i < 5; i++) skeletonHtml += `<div class="skeleton skeleton-row"></div>`;
     pane.innerHTML = skeletonHtml;
   }
   try {
-    const tree = await api.get('/api/files');
+    const tree = await api.get('/api/files', _rootQuery());
     _cachedTree = tree;
-    if (!tree||!tree.length) { pane.innerHTML='<div class="text-muted text-center py-4">Nessun file trovato</div>'; return; }
+    if (!tree || !tree.length) { pane.innerHTML = '<div class="text-muted text-center py-4">Nessun file trovato</div>'; return; }
     renderFileTree(tree);
-  } catch(e) {
-    pane.innerHTML=`<div class="text-danger text-center py-4">${escapeHtml(errText(e))}</div>`;
+  } catch (e) {
+    pane.innerHTML = `<div class="text-danger text-center py-4">${escapeHtml(errText(e))}</div>`;
   }
 }
 
@@ -317,16 +444,15 @@ function renderFileTree(tree) {
   _allVisiblePaths = [];
   const frag = document.createDocumentFragment();
   const rootZone = document.createElement('div');
-  rootZone.className='fm-row fm-drop-zone fm-root-zone';
-  rootZone.dataset.dropPath='';
-  rootZone.innerHTML=`<span style="min-width:14px;flex-shrink:0"></span>
+  rootZone.className = 'fm-row fm-drop-zone fm-root-zone';
+  rootZone.dataset.dropPath = '';
+  rootZone.innerHTML = `<span style="min-width:14px;flex-shrink:0"></span>
     <i class="ti ti-home text-muted" style="flex-shrink:0"></i>
     <span class="fm-meta ms-1">radice</span>`;
   frag.appendChild(rootZone);
   renderTreeItems(tree, frag, 0);
-  pane.innerHTML='';
+  pane.innerHTML = '';
   pane.appendChild(frag);
-  // Clean stale selections (paths no longer visible)
   for (const p of _selectedPaths) {
     if (!_allVisiblePaths.includes(p)) _selectedPaths.delete(p);
   }
@@ -334,21 +460,23 @@ function renderFileTree(tree) {
 }
 
 function renderTreeItems(items, container, depth) {
+  const dlQs = _rootQs();
   items.forEach(item => {
     _allVisiblePaths.push(item.path);
     const row = document.createElement('div');
-    row.className='fm-row';
+    row.className = 'fm-row';
     if (_selectedPaths.has(item.path)) row.classList.add('fm-selected');
-    row.style.paddingLeft=`${8+depth*16}px`;
-    row.setAttribute('draggable','true');
-    row.dataset.dragPath=item.path;
+    row.style.paddingLeft = `${8 + depth * 16}px`;
+    row.setAttribute('draggable', 'true');
+    row.dataset.dragPath = item.path;
     const checked = _selectedPaths.has(item.path) ? 'checked' : '';
-    if (item.type==='directory') {
+    if (item.type === 'directory') {
       const expanded = _expandedFolders.has(item.path);
       row.classList.add('fm-drop-zone');
-      row.dataset.dropPath=item.path;
+      row.dataset.dropPath = item.path;
       const actions = `
         <div class="fm-actions">
+          <button class="btn btn-sm btn-outline-secondary" data-move-path="${escapeHtml(item.path)}" data-move-name="${escapeHtml(item.name)}" title="Sposta"><i class="ti ti-folder-symlink"></i></button>
           <button class="btn btn-sm btn-outline-secondary" data-rename-path="${escapeHtml(item.path)}" data-rename-name="${escapeHtml(item.name)}"><i class="ti ti-pencil"></i></button>
           <button class="btn btn-sm btn-outline-danger"
                   data-delete-path="${escapeHtml(item.path)}"
@@ -356,7 +484,7 @@ function renderTreeItems(items, container, depth) {
                   data-delete-dir="1"><i class="ti ti-trash"></i></button>
         </div>`;
       if (item.empty) {
-        row.innerHTML=`
+        row.innerHTML = `
           <input type="checkbox" class="fm-check" data-select-path="${escapeHtml(item.path)}" ${checked}>
           <span style="min-width:22px;flex-shrink:0"></span>
           <i class="ti ti-folder text-muted" style="flex-shrink:0;opacity:0.45"></i>
@@ -364,30 +492,31 @@ function renderTreeItems(items, container, depth) {
           ${actions}`;
         container.appendChild(row);
       } else {
-        row.innerHTML=`
+        row.innerHTML = `
           <input type="checkbox" class="fm-check" data-select-path="${escapeHtml(item.path)}" ${checked}>
-          <i class="ti ${expanded?'ti-chevron-down':'ti-chevron-right'} text-muted fm-toggle"
+          <i class="ti ${expanded ? 'ti-chevron-down' : 'ti-chevron-right'} text-muted fm-toggle"
              data-folder-path="${escapeHtml(item.path)}"
              style="font-size:1em;cursor:pointer;min-width:22px;flex-shrink:0;padding:4px 3px;margin:-4px -3px"></i>
           <i class="ti ti-folder-filled text-yellow" style="flex-shrink:0"></i>
           <span class="fm-name">${escapeHtml(item.name)}</span>
           ${actions}`;
         container.appendChild(row);
-        if (expanded && item.children) renderTreeItems(item.children, container, depth+1);
+        if (expanded && item.children) renderTreeItems(item.children, container, depth + 1);
       }
     } else {
       const size = formatSize(item.size);
       const playable = isPlayable(item.name);
-      row.innerHTML=`
+      row.innerHTML = `
         <input type="checkbox" class="fm-check" data-select-path="${escapeHtml(item.path)}" ${checked}>
         <span style="min-width:14px;flex-shrink:0"></span>
-        <i class="ti ${playable?'ti-movie text-red':'ti-file text-muted'}" style="flex-shrink:0"></i>
+        <i class="ti ${playable ? 'ti-movie text-red' : 'ti-file text-muted'}" style="flex-shrink:0"></i>
         <span class="fm-name">${escapeHtml(item.name)}</span>
         <span class="fm-meta">${size}</span>
         <div class="fm-actions">
-          ${playable?`<button class="btn btn-sm btn-outline-primary" data-play-path="${escapeHtml(item.path)}" data-play-name="${escapeHtml(item.name)}"><i class="ti ti-player-play"></i></button>`:''}
+          ${playable ? `<button class="btn btn-sm btn-outline-primary" data-play-path="${escapeHtml(item.path)}" data-play-name="${escapeHtml(item.name)}"><i class="ti ti-player-play"></i></button>` : ''}
+          <button class="btn btn-sm btn-outline-secondary" data-move-path="${escapeHtml(item.path)}" data-move-name="${escapeHtml(item.name)}" title="Sposta"><i class="ti ti-folder-symlink"></i></button>
           <button class="btn btn-sm btn-outline-secondary" data-rename-path="${escapeHtml(item.path)}" data-rename-name="${escapeHtml(item.name)}"><i class="ti ti-pencil"></i></button>
-          <a class="btn btn-sm btn-outline-secondary" href="/api/files/download/${encodeURI(item.path)}"><i class="ti ti-download"></i></a>
+          <a class="btn btn-sm btn-outline-secondary" href="/api/files/download/${encodeURI(item.path)}${dlQs}"><i class="ti ti-download"></i></a>
           <button class="btn btn-sm btn-outline-danger" data-delete-path="${escapeHtml(item.path)}" data-delete-name="${escapeHtml(item.name)}"><i class="ti ti-trash"></i></button>
         </div>`;
       container.appendChild(row);
@@ -395,29 +524,39 @@ function renderTreeItems(items, container, depth) {
   });
 }
 
-async function moveToPath(sourcePath, name, destDirPath) {
+async function moveToPath(sourcePath, name, destDirPath, destRoot = null) {
   try {
-    await api.post('/api/files/move', {path:sourcePath, dest_dir_path:destDirPath});
-    showToast(`Spostato: ${name}`,'success');
+    await api.post('/api/files/move', {
+      path: sourcePath,
+      root: _currentRoot,
+      dest_root: destRoot || _currentRoot,
+      dest_dir_path: destDirPath,
+    });
+    showToast(`Spostato: ${name}`, 'success');
     loadFiles();
-  } catch(e) { showToast(errText(e, 'Errore spostamento'),'danger'); }
+  } catch (e) { showToast(errText(e, 'Errore spostamento'), 'danger'); }
 }
 
-async function batchMoveToPath(paths, destDirPath) {
+async function batchMoveToPath(paths, destDirPath, destRoot = null) {
   try {
-    const data = await api.post('/api/files/move-batch', {paths, dest_dir_path:destDirPath});
-    const ok = data.results.filter(r=>r.ok).length;
-    const fail = data.results.filter(r=>!r.ok).length;
-    if (ok) showToast(`${ok} file spostati`,'success');
-    if (fail) showToast(`${fail} file non spostati`,'danger');
+    const data = await api.post('/api/files/move-batch', {
+      paths,
+      root: _currentRoot,
+      dest_root: destRoot || _currentRoot,
+      dest_dir_path: destDirPath,
+    });
+    const ok = data.results.filter(r => r.ok).length;
+    const fail = data.results.filter(r => !r.ok).length;
+    if (ok) showToast(`${ok} file spostati`, 'success');
+    if (fail) showToast(`${fail} file non spostati`, 'danger');
     _selectedPaths.clear();
     loadFiles();
-  } catch(e) { showToast('Errore di rete','danger'); }
+  } catch (e) { showToast('Errore di rete', 'danger'); }
 }
 
 async function batchDeletePaths(paths) {
   try {
-    const data = await api.post('/api/files/delete-batch', {paths});
+    const data = await api.post('/api/files/delete-batch', { paths, root: _currentRoot });
     const ok = data.results.filter(r=>r.ok).length;
     const fail = data.results.filter(r=>!r.ok).length;
     if (ok) showToast(`${ok} file eliminati`,'success');
@@ -538,8 +677,32 @@ function playFile(path, name) {
   }
   const video = document.getElementById('video-player');
   if (video) {
+    const qs = _rootQs();
+    const directUrl = `/api/files/stream/${encodeURI(path)}${qs}`;
+    const mp4Url = `/api/files/stream-mp4/${encodeURI(path)}${qs}`;
+    const isMkv = (path || '').toLowerCase().endsWith('.mkv');
+    const preferMp4 = isMkv && typeof isSafariOrIOS === 'function' && isSafariOrIOS();
+    let triedRemux = preferMp4;
+
+    video.onerror = null;
+    video.onerror = () => {
+      if (isMkv && !triedRemux) {
+        triedRemux = true;
+        if (typeof showToast === 'function') {
+          showToast('Conversione contenitore per compatibilità iOS/Safari...', 'info');
+        }
+        video.src = mp4Url;
+        video.load();
+        video.play().catch(() => {});
+      }
+    };
+
+    if (typeof updatePlayerMediaSession === 'function') {
+      updatePlayerMediaSession(video, { title: name, subtitle: 'File Locale' });
+    }
+
     video.tabIndex = -1;
-    video.src = `/api/files/stream/${encodeURI(path)}`;
+    video.src = preferMp4 ? mp4Url : directUrl;
     video.load();
     video.play().catch(() => {});
     if (document.activeElement && document.activeElement !== document.body) {
@@ -574,27 +737,27 @@ async function renamePath(path, name) {
   const newName = await scPrompt(`Nuovo nome:`, name);
   if (!newName || newName === name) return;
   try {
-    await api.post('/api/files/rename', { path, new_name: newName });
+    await api.post('/api/files/rename', { path, new_name: newName, root: _currentRoot });
     showToast(`Rinominato in: ${newName}`, 'success');
     loadFiles();
-  } catch(e) { showToast(errText(e, 'Errore rinomina'), 'danger'); }
+  } catch (e) { showToast(errText(e, 'Errore rinomina'), 'danger'); }
 }
 
 async function deletePath(path, name, isDir) {
   const msg = isDir ? `Eliminare la cartella "${name}" e tutto il suo contenuto?` : `Eliminare il file "${name}"?`;
   if (!await scConfirm(msg)) return;
   try {
-    await api.del(`/api/files/delete/${encodeURI(path)}`);
-    showToast(`Eliminato: ${name}`,'success');
+    await api.del(`/api/files/delete/${encodeURI(path)}${_rootQs()}`);
+    showToast(`Eliminato: ${name}`, 'success');
     loadFiles();
-  } catch(e) { showToast(errText(e, 'Errore eliminazione'),'danger'); }
+  } catch (e) { showToast(errText(e, 'Errore eliminazione'), 'danger'); }
 }
 
 
 // ── Spazio sul volume ────────────────────────────────────────────────────────
 //
-// Reported per volume, not per library: the three libraries are almost always
-// folders on one mount, and three identical bars said nothing. Where they
+// Reported per volume, not per library: the libraries are almost always
+// folders on one mount, and multiple identical bars said nothing. Where they
 // genuinely differ, the fullest is the one shown — it is the one that will
 // stop a download.
 //
@@ -635,6 +798,7 @@ registerActions({
   'files:reload':      () => loadFiles(),
   'files:search':      (d, el) => onFmSearchInput(el.value),
   'files:clearSearch': () => clearFmSearch(),
+  'files:confirmMove': () => confirmMoveModal(),
   'player:playLocalNextEp': () => {
     if (_localNextFile) playFile(_localNextFile.path, _localNextFile.name);
   },
@@ -654,20 +818,24 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 
-// The search term is in the address; which folders are unfolded is not. The
-// tree is rebuilt from the server on every entry, and a link carrying a dozen
-// directory paths would be longer than the page.
+// The search term and active root live in the address.
 registerPageHash('files', {
   read: () => {
     const value = document.getElementById('fm-search-input')?.value.trim() || '';
-    return { params: { q: value.length >= 2 ? value : null } };
+    return {
+      params: {
+        q: value.length >= 2 ? value : null,
+        root: (_currentRoot && _currentRoot !== 'videos') ? _currentRoot : null,
+      },
+    };
   },
   apply: params => {
+    _currentRoot = params.root || 'videos';
+    _renderRootsBar();
     const input = document.getElementById('fm-search-input');
     if (input) input.value = params.q || '';
     const clearBtn = document.getElementById('fm-search-clear');
     if (clearBtn) clearBtn.style.display = params.q ? '' : 'none';
-    // loadFiles() checks this flag and runs the search instead of the tree.
     _fmSearchActive = !!params.q;
   },
 });

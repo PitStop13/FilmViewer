@@ -249,21 +249,6 @@ function _followTarget(kind) {
       followable: _tp.type !== 'movie',
     };
   }
-  if (kind === 'anime') {
-    return {
-      btnId: 'follow-anime-btn',
-      source: 'animeunity',
-      media_type: 'anime',
-      external_id: String(_animeCtx.animeId ?? ''),
-      title: _animeCtx.animeName,
-      year: _animeCtx.animeYear,
-      anime_type: _animeCtx.animeType,
-      audio_languages: _animeCtx.audioLangs || [],
-      subtitle_languages: _animeCtx.subLangs || [],
-      // A one-shot anime film has no next episode to wait for.
-      followable: (_animeCtx.animeType || 'tv') !== 'movie',
-    };
-  }
   return {
     btnId: 'follow-tv-btn',
     source: 'streamingcommunity',

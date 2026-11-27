@@ -131,20 +131,19 @@ def stub_jobs(monkeypatch):
 
         return _submit
 
-    for name in ("submit_film", "submit_episode", "submit_anime_episode"):
+    for name in ("submit_film", "submit_episode"):
         monkeypatch.setattr(job_manager, name, fake_submit(name))
     return submitted
 
 
 class FakeSource:
-    """Stands in for StreamingCommunity / AnimeUnity during request tests."""
+    """Stands in for StreamingCommunity during request tests."""
 
     def __init__(self):
         self.audio = ["ita", "eng"]
         self.subtitles = ["ita", "eng"]
         self.dead = False
         self.episodes = [{"id": 900 + n, "n": str(n), "name": f"Episodio {n}"} for n in (1, 2, 3)]
-        self.anime_episodes = [{"id": 800 + n, "number": str(n)} for n in (1, 2, 3)]
         # The title page's props, read for tmdb_id at approval and for a
         # followed series' year. Empty unless a test says otherwise.
         self.props = {}
@@ -166,7 +165,7 @@ class InlineExecutor:
 @pytest.fixture
 def source(monkeypatch, tmp_path):
     """Fake external source plus a temporary library and configured domain."""
-    from app.core import animeunity, film, metadata, page, tv
+    from app.core import film, metadata, page, tv
     from app.requests import resolver, service
 
     fake = FakeSource()
@@ -180,7 +179,6 @@ def source(monkeypatch, tmp_path):
             "libraries": [
                 {"type": "film", "path": str(library)},
                 {"type": "tv", "path": str(library)},
-                {"type": "anime", "path": str(library)},
             ],
         }),
         encoding="utf-8",
@@ -199,11 +197,6 @@ def source(monkeypatch, tmp_path):
     monkeypatch.setattr(tv, "get_title_props", lambda *a, **k: dict(fake.props))
     # Process-wide, so one test's props would otherwise answer the next's.
     metadata.clear_cache()
-    monkeypatch.setattr(
-        animeunity, "get_episodes",
-        lambda *a, **k: ([] if fake.dead else list(fake.anime_episodes)),
-    )
-    monkeypatch.setattr(animeunity, "get_episode_languages", lambda *a, **k: fake.languages)
 
     # Approval resolution runs inline instead of on its worker pool.
     monkeypatch.setattr(service, "_resolution_pool", InlineExecutor())

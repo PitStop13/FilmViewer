@@ -48,8 +48,8 @@ def _validate_languages(value: list[str]) -> list[str]:
 
 
 class CreateRequest(BaseModel):
-    source: str = Field(pattern="^(streamingcommunity|animeunity)$")
-    media_type: str = Field(pattern="^(film|episode|anime)$")
+    source: str = Field(pattern="^streamingcommunity$")
+    media_type: str = Field(pattern="^(film|episode)$")
     external_id: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=300)
     slug: str | None = Field(default=None, max_length=300)
@@ -102,7 +102,7 @@ class EditRequest(BaseModel):
 
 
 class StatusQuery(BaseModel):
-    source: str = Field(pattern="^(streamingcommunity|animeunity)$")
+    source: str = Field(pattern="^streamingcommunity$")
     external_ids: list[str] = Field(max_length=100)
 
 
@@ -174,8 +174,6 @@ async def create_request(body: CreateRequest, http_request: HttpRequest):
 
     if body.media_type == "episode" and (body.season is None or body.episode_number is None):
         raise HTTPException(status_code=400, detail="Stagione ed episodio sono obbligatori")
-    if body.media_type == "anime" and body.episode_number is None:
-        raise HTTPException(status_code=400, detail="Numero episodio obbligatorio")
 
     draft = models.Request(
         id=0, content_key="", source=body.source, media_type=body.media_type,
@@ -235,11 +233,7 @@ MAX_SEASON_REQUESTS = 500
 
 
 class CreateSeasonRequests(BaseModel):
-    """Every episode of one season, asked for in one go.
-
-    StreamingCommunity only: AnimeUnity has no seasons, and a film has no
-    episodes to enumerate.
-    """
+    """Every episode of one season, asked for in one go."""
 
     source: str = Field(default="streamingcommunity", pattern="^streamingcommunity$")
     external_id: str = Field(min_length=1, max_length=64)
@@ -815,6 +809,46 @@ def stream_request_file(request_id: int, http_request: HttpRequest):
     return FileResponse(
         path=str(target),
         media_type=container.mime_for(target),
+        headers={"Content-Disposition": "inline"},
+    )
+
+
+@router.get("/{request_id}/stream-mp4", dependencies=CAN_SEE_OWN)
+async def stream_request_file_mp4(request_id: int, http_request: HttpRequest):
+    """Stream the downloaded file as MP4 (remuxing MKV via -c copy if needed for iOS/Safari)."""
+    from app.core import remux
+
+    user = current_user(http_request)
+    request = models.get(request_id)
+    if request is None:
+        raise HTTPException(status_code=404, detail="Richiesta non trovata")
+
+    is_subscriber = user.id in models.subscribers(request_id)
+    if not user.has(Permission.MANAGE_REQUESTS) and not is_subscriber:
+        raise HTTPException(status_code=404, detail="Richiesta non trovata")
+
+    file_path = None
+    if request.output_path and os.path.exists(request.output_path):
+        file_path = request.output_path
+    else:
+        try:
+            file_path = resolver.existing_file(request)
+        except Exception:
+            pass
+
+    if not file_path or not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="File video non trovato su disco")
+
+    target = Path(file_path)
+    try:
+        mp4_path = await asyncio.to_thread(remux.ensure_mp4_for_playback, target)
+    except Exception as exc:
+        logger.exception("Failed to remux request %s (%s)", request_id, target)
+        raise HTTPException(status_code=500, detail=f"Remux video fallito: {exc}")
+
+    return FileResponse(
+        path=str(mp4_path),
+        media_type="video/mp4",
         headers={"Content-Disposition": "inline"},
     )
 

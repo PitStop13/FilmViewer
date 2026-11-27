@@ -31,10 +31,6 @@ from app.core import naming
          {"title": "Dark", "season2": "01", "episode2": "07"}, "Dark S01E07"),
         ("episode_file",
          {"title": "Dark", "season2": "02", "episode2": "07.5"}, "Dark S02E07.5"),
-        ("anime_folder", {"title": "Naruto", "year": "2002"}, "Naruto (2002)"),
-        ("anime_season_folder", {}, "Season 01"),
-        ("anime_episode_file", {"title": "Naruto", "episode2": "12"}, "Naruto S01E12"),
-        ("anime_movie_file", {"title": "Akira", "year": "1988"}, "Akira"),
     ],
 )
 def test_the_defaults_render_the_layout_the_panel_already_had(slot, values, expected):
