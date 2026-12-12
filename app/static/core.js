@@ -32,7 +32,7 @@ function _withCsrfHeader(opts, method) {
 /** Re-fetch identity and CSRF token without the page-load side effects
  * (nav visibility, header). Returns false if the session itself is gone. */
 async function _refreshIdentity() {
-  const res = await _nativeFetch('/api/auth/me');
+  const res = await _nativeFetch('/api/auth/me', { credentials: 'same-origin' });
   if (!res.ok) return false;
   _me = await res.json();
   _csrf = _me.csrf_token;
@@ -41,6 +41,7 @@ async function _refreshIdentity() {
 
 window.fetch = async (input, init) => {
   init = init || {};
+  if (!init.credentials) init.credentials = 'same-origin';
   const method = (init.method || 'GET').toUpperCase();
   const isAuthCall = String(input).startsWith('/api/auth/');
 
@@ -59,6 +60,9 @@ window.fetch = async (input, init) => {
 
 function _preservePendingJamCode() {
   try {
+    if (window.Jam && typeof window.Jam.isActive === 'function' && window.Jam.isActive()) {
+      return;
+    }
     const raw = (window.location.hash || '') + (window.location.search || '');
     const match = raw.match(/code=([0-9]{6})/);
     if (match && match[1]) {
@@ -69,6 +73,9 @@ function _preservePendingJamCode() {
 
   if (res.status === 401 && !isAuthCall) {
     _preservePendingJamCode();
+    if (window.Jam && typeof window.Jam.leaveRoom === 'function') {
+      try { window.Jam.leaveRoom(); } catch (_) {}
+    }
     window.location.href = '/login';
   }
   return res;
@@ -77,6 +84,9 @@ function _preservePendingJamCode() {
 async function initAuth() {
   if (!await _refreshIdentity()) {
     _preservePendingJamCode();
+    if (window.Jam && typeof window.Jam.leaveRoom === 'function') {
+      try { window.Jam.leaveRoom(); } catch (_) {}
+    }
     window.location.href = '/login';
     return false;
   }
@@ -317,6 +327,10 @@ function showModal(id) {
   if (v) {
     v.tabIndex = -1;
   }
+  try {
+    el.dispatchEvent(new CustomEvent('shown.bs.modal', { bubbles: true }));
+    el.dispatchEvent(new CustomEvent('modal:shown', { detail: { id }, bubbles: true }));
+  } catch (err) {}
 }
 function hideModal(id) {
   const el = document.getElementById(id);
@@ -874,6 +888,9 @@ document.addEventListener('click', (e) => {
 
 function handlePlayerKeyDown(e) {
   if (isTypingContext(e.target)) return;
+  if (document.documentElement.classList.contains('is-tv') && window.TVPlayer && window.TVPlayer.isActive()) {
+    return;
+  }
 
   const key = e.key;
   const code = e.code;

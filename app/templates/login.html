@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="{{ asset('css/base.css') }}"/>
   <link rel="stylesheet" href="{{ asset('css/components.css') }}"/>
   <link rel="stylesheet" href="{{ asset('css/login.css') }}"/>
+  <link rel="stylesheet" href="{{ asset('css/firetv.css') }}"/>
   <script>
     (function() {
       try {
@@ -25,6 +26,15 @@
         if (t && t !== 'default') {
           document.documentElement.setAttribute('data-theme', t);
         }
+        var p = new URLSearchParams(window.location.search || '');
+        var tvp = p.get('tv');
+        if (tvp === '1' || tvp === 'true') localStorage.setItem('sc_tv_mode', '1');
+        else if (tvp === '0' || tvp === 'false') localStorage.removeItem('sc_tv_mode');
+        var isTv = window.SCFireTV === true
+          || (window.SCPanelApp && typeof window.SCPanelApp.isFireTV === 'function' && window.SCPanelApp.isFireTV())
+          || localStorage.getItem('sc_tv_mode') === '1'
+          || /\b(AFT[A-Z0-9]+|SCFilmViewerFireTV|FireTV|Android TV|SmartTV|MIBOX|SHIELD|BRAVIA)\b/i.test(navigator.userAgent || '');
+        if (isTv) document.documentElement.classList.add('is-tv');
       } catch (e) {}
     })();
   </script>
@@ -66,23 +76,23 @@
   <h1 id="auth-title" class="auth-title">Accedi</h1>
   <p id="auth-hint" class="auth-hint">Inserisci le tue credenziali per accedere al pannello.</p>
 
-  <form id="auth-form" autocomplete="on">
+  <form id="auth-form" action="javascript:void(0)" autocomplete="on">
     <div class="mb-3">
       <label class="form-label" for="auth-username">Nome utente</label>
       <input type="text" id="auth-username" name="username" class="form-control"
-             placeholder="es. admin" autocomplete="username" autocapitalize="none" required autofocus />
+             placeholder="es. admin" autocomplete="username" autocapitalize="none" enterkeyhint="next" required autofocus />
     </div>
 
     <div class="mb-3">
       <label class="form-label" for="auth-password">Password</label>
       <input type="password" id="auth-password" name="password" class="form-control"
-             placeholder="••••••••" autocomplete="current-password" required />
+             placeholder="••••••••" autocomplete="current-password" enterkeyhint="go" required />
     </div>
 
     <div class="mb-3" id="confirm-pwd-group" style="display:none;">
       <label class="form-label" for="auth-password-confirm">Conferma password</label>
       <input type="password" id="auth-password-confirm" name="password_confirm" class="form-control"
-             placeholder="••••••••" autocomplete="new-password" />
+             placeholder="••••••••" autocomplete="new-password" enterkeyhint="go" />
     </div>
 
     <button type="submit" id="btn-submit" class="btn-auth mt-2">
@@ -94,9 +104,9 @@
   <div class="auth-footer" id="auth-footer">
     FilmViewer Server &bull; Accesso protetto
     <div class="mt-2" data-hide-in-native-app="1">
-      <a href="{{ asset('sc-panel.apk') }}" download="SC-Panel.apk"
+      <a href="{{ asset('filmviewer.apk') }}" download="FilmViewer.apk"
          style="color: var(--accent-text); text-decoration: none; font-size: 12px; font-weight: 600;">
-        <i class="ti ti-brand-android me-1"></i>Scarica App Android (.apk)
+        <i class="ti ti-device-tv me-1"></i>Scarica App Android TV &amp; Mobile (.apk)
       </a>
     </div>
   </div>
@@ -109,5 +119,6 @@
 </script>
 
 <script src="{{ asset('login.js') }}"></script>
+<script src="{{ asset('tv-mode.js') }}"></script>
 </body>
 </html>

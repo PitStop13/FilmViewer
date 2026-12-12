@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="{{ asset('css/components.css') }}"/>
   <link rel="stylesheet" href="{{ asset('css/pages.css') }}"/>
   <link rel="stylesheet" href="{{ asset('css/responsive.css') }}"/>
+  <link rel="stylesheet" href="{{ asset('css/firetv.css') }}"/>
   <script>
     (function() {
       try {
@@ -28,6 +29,15 @@
         if (t && t !== 'default') {
           document.documentElement.setAttribute('data-theme', t);
         }
+        var p = new URLSearchParams(window.location.search || '');
+        var tvp = p.get('tv');
+        if (tvp === '1' || tvp === 'true') localStorage.setItem('sc_tv_mode', '1');
+        else if (tvp === '0' || tvp === 'false') localStorage.removeItem('sc_tv_mode');
+        var isTv = window.SCFireTV === true
+          || (window.SCPanelApp && typeof window.SCPanelApp.isFireTV === 'function' && window.SCPanelApp.isFireTV())
+          || localStorage.getItem('sc_tv_mode') === '1'
+          || /\b(AFT[A-Z0-9]+|SCFilmViewerFireTV|FireTV|Android TV|SmartTV|MIBOX|SHIELD|BRAVIA)\b/i.test(navigator.userAgent || '');
+        if (isTv) document.documentElement.classList.add('is-tv');
       } catch (e) {}
     })();
   </script>
@@ -61,6 +71,7 @@
      every call, silently. -->
 <script src="{{ asset('core.js') }}"></script>
 <script src="{{ asset('api.js') }}"></script>
+<script src="{{ asset('tv-mode.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

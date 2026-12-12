@@ -105,12 +105,16 @@ def test_jam_node_runtime_simulation():
     };
     global.localStorage = {
       _data: {},
+      get length() { return Object.keys(this._data).length; },
+      key(i) { return Object.keys(this._data)[i] || null; },
       getItem(k) { return this._data[k] || null; },
       setItem(k, v) { this._data[k] = String(v); },
       removeItem(k) { delete this._data[k]; }
     };
     global.sessionStorage = {
       _data: {},
+      get length() { return Object.keys(this._data).length; },
+      key(i) { return Object.keys(this._data)[i] || null; },
       getItem(k) { return this._data[k] || null; },
       setItem(k, v) { this._data[k] = String(v); },
       removeItem(k) { delete this._data[k]; }
@@ -155,6 +159,8 @@ def test_jam_node_runtime_simulation():
             contains() { return false; }
           },
           closest() { return null; },
+          querySelector() { return null; },
+          querySelectorAll() { return []; },
           addEventListener() {},
           removeEventListener() {}
         };
@@ -261,6 +267,41 @@ def test_jam_node_runtime_simulation():
       jam.startNow();
       assert.ok(sentActions.some(a => a.action === 'PARTY_START'));
       assert.strictEqual(jam.state.countdownActive, true);
+
+      // 10. Test sessionStorage vs localStorage isolation for active room
+      // Legacy localStorage roomCode must be purged and roomCode stored in sessionStorage only
+      localStorage.setItem('fv_jam_guest_roomCode', '999999');
+      localStorage.setItem('fv_jam_guest_isHost', '1');
+      assert.strictEqual(jam._getStorage('roomCode'), null, 'Legacy localStorage roomCode must be purged on read');
+      assert.strictEqual(localStorage.getItem('fv_jam_guest_roomCode'), null);
+
+      jam._setStorage('roomCode', '654321');
+      jam._setStorage('isHost', '1');
+      assert.strictEqual(sessionStorage.getItem('fv_jam_guest_roomCode'), '654321');
+      assert.strictEqual(localStorage.getItem('fv_jam_guest_roomCode'), null, 'Active room must never persist in localStorage');
+
+      // Preferences like nickname stay in localStorage
+      jam._setStorage('nickname', 'Pietro');
+      assert.strictEqual(localStorage.getItem('fv_jam_guest_nickname'), 'Pietro');
+
+      // 11. Test host leaving does NOT kick remaining peers out of the room
+      jam.state.roomCode = '654321';
+      jam.state.connected = true;
+      jam.state.isHost = false;
+      jam.state.peers.set('host_1', { nickname: 'HostUser', isHost: true, lastSeen: Date.now() });
+      jam.state.peers.set('peer_2', { nickname: 'Anna', isHost: false, lastSeen: Date.now() });
+      jam._handleIncomingMessage(JSON.stringify({
+        type: 'LEAVE',
+        clientId: 'host_1',
+        nickname: 'HostUser',
+      }));
+      assert.strictEqual(jam.state.peers.has('host_1'), false, 'Host should be removed from peers');
+      assert.strictEqual(jam.state.peers.has('peer_2'), true, 'Other peers remain');
+      assert.strictEqual(jam.isActive(), true, 'Remaining user stays inside the JAM room when host leaves');
+
+      // 12. Test clearActiveRoomStorage wipes session/local room state on login/expiry
+      jam.clearActiveRoomStorage();
+      assert.strictEqual(sessionStorage.getItem('fv_jam_guest_roomCode'), null);
 
       console.log('ALL_FRONTEND_TESTS_PASSED');
       process.exit(0);

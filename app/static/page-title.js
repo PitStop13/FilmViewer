@@ -1201,6 +1201,9 @@ async function openStreamPlayer(opts) {
   const audioContainer = document.getElementById('stream-player-audio-container');
   const audioMenu = document.getElementById('stream-player-audio-menu');
   const audioLabel = document.getElementById('stream-player-audio-label');
+  const subsContainer = document.getElementById('stream-player-subs-container');
+  const subsMenu = document.getElementById('stream-player-subs-menu');
+  const subsLabel = document.getElementById('stream-player-subs-label');
   const qualityContainer = document.getElementById('stream-player-quality-container');
   const qualityMenu = document.getElementById('stream-player-quality-menu');
   const qualityLabel = document.getElementById('stream-player-quality-label');
@@ -1222,6 +1225,9 @@ async function openStreamPlayer(opts) {
   if (errorEl) errorEl.style.display = 'none';
   if (videoEl && !isFs) videoEl.style.display = 'none';
   if (audioContainer) audioContainer.style.display = 'none';
+  if (subsContainer) subsContainer.style.display = 'none';
+  if (subsMenu) subsMenu.innerHTML = '';
+  if (subsLabel) subsLabel.textContent = 'Off';
   if (qualityContainer) qualityContainer.style.display = 'none';
   if (extBtnEl) extBtnEl.style.display = 'none';
 
@@ -1395,6 +1401,48 @@ async function openStreamPlayer(opts) {
             });
             audioMenu.appendChild(li);
           });
+        }
+
+        // Subtitles selector
+        const syncHlsSubtitles = () => {
+          if (!subsContainer || !subsMenu) return;
+          const subTracks = hls.subtitleTracks || [];
+          if (!subTracks.length) {
+            subsContainer.style.display = 'none';
+            return;
+          }
+          subsContainer.style.display = 'block';
+          subsMenu.innerHTML = '';
+          const offLi = document.createElement('li');
+          const noneActive = hls.subtitleTrack === -1;
+          if (noneActive && subsLabel) subsLabel.textContent = 'Off';
+          offLi.innerHTML = `<button class="dropdown-item ${noneActive ? 'active' : ''}" type="button"><i class="ti ti-ban me-1 text-muted"></i>Disattivati</button>`;
+          offLi.querySelector('button').addEventListener('click', () => {
+            hls.subtitleTrack = -1;
+            if (subsLabel) subsLabel.textContent = 'Off';
+            subsMenu.querySelectorAll('.dropdown-item').forEach(el => el.classList.remove('active'));
+            offLi.querySelector('button').classList.add('active');
+          });
+          subsMenu.appendChild(offLi);
+
+          subTracks.forEach((track, idx) => {
+            const subName = track.name || track.lang || `Sottotitoli ${idx + 1}`;
+            const isDefault = idx === hls.subtitleTrack;
+            if (isDefault && subsLabel) subsLabel.textContent = subName;
+            const li = document.createElement('li');
+            li.innerHTML = `<button class="dropdown-item ${isDefault ? 'active' : ''}" type="button"><i class="ti ti-badge-cc me-1 text-muted"></i>${escapeHtml(subName)}</button>`;
+            li.querySelector('button').addEventListener('click', () => {
+              hls.subtitleTrack = idx;
+              if (subsLabel) subsLabel.textContent = subName;
+              subsMenu.querySelectorAll('.dropdown-item').forEach(el => el.classList.remove('active'));
+              li.querySelector('button').classList.add('active');
+            });
+            subsMenu.appendChild(li);
+          });
+        };
+        syncHlsSubtitles();
+        if (Hls.Events.SUBTITLE_TRACKS_UPDATED) {
+          hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, syncHlsSubtitles);
         }
 
         if (opts._jamPendingParty) {

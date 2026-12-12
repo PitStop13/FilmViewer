@@ -60,19 +60,62 @@
       return 'guest';
     },
 
+    _isSessionOnlyKey(key) {
+      return key === 'roomCode' || key === 'isHost';
+    },
+
     _getStorage(key) {
       const uKey = this._getUserKey();
-      return localStorage.getItem(`fv_jam_${uKey}_${key}`) || (uKey === 'guest' ? localStorage.getItem(STORAGE_KEYS[key] || `fv_jam_${key}`) : null);
+      const fullKey = `fv_jam_${uKey}_${key}`;
+      if (this._isSessionOnlyKey(key)) {
+        // Active room membership belongs strictly to the current browser tab & auth session
+        try {
+          localStorage.removeItem(fullKey);
+          localStorage.removeItem(STORAGE_KEYS[key] || `fv_jam_${key}`);
+        } catch (_) {}
+        try {
+          return sessionStorage.getItem(fullKey);
+        } catch (_) {
+          return null;
+        }
+      }
+      return localStorage.getItem(fullKey) || (uKey === 'guest' ? localStorage.getItem(STORAGE_KEYS[key] || `fv_jam_${key}`) : null);
     },
 
     _setStorage(key, val) {
       const uKey = this._getUserKey();
-      localStorage.setItem(`fv_jam_${uKey}_${key}`, String(val));
+      const fullKey = `fv_jam_${uKey}_${key}`;
+      if (this._isSessionOnlyKey(key)) {
+        try { sessionStorage.setItem(fullKey, String(val)); } catch (_) {}
+        try { localStorage.removeItem(fullKey); } catch (_) {}
+        return;
+      }
+      localStorage.setItem(fullKey, String(val));
     },
 
     _removeStorage(key) {
       const uKey = this._getUserKey();
-      localStorage.removeItem(`fv_jam_${uKey}_${key}`);
+      const fullKey = `fv_jam_${uKey}_${key}`;
+      if (this._isSessionOnlyKey(key)) {
+        try { sessionStorage.removeItem(fullKey); } catch (_) {}
+      }
+      try { localStorage.removeItem(fullKey); } catch (_) {}
+    },
+
+    clearActiveRoomStorage() {
+      try {
+        [sessionStorage, localStorage].forEach((store) => {
+          if (!store || typeof store.length !== 'number') return;
+          const toRemove = [];
+          for (let i = 0; i < store.length; i++) {
+            const k = store.key(i);
+            if (k && k.startsWith('fv_jam_') && (k.endsWith('_roomCode') || k.endsWith('_isHost') || k === STORAGE_KEYS.roomCode || k === STORAGE_KEYS.isHost)) {
+              toRemove.push(k);
+            }
+          }
+          toRemove.forEach((k) => store.removeItem(k));
+        });
+      } catch (_) {}
     },
 
     onUserChanged() {
@@ -178,7 +221,19 @@
         });
       }
 
-      // Check if this user was previously in a room before reload
+      // Notify peers immediately when tab/window closes (sessionStorage dies automatically on tab close)
+      if (!this._unloadWired && typeof window.addEventListener === 'function') {
+        this._unloadWired = true;
+        window.addEventListener('pagehide', () => {
+          if (this.isActive() && _client && _client.isConnected()) {
+            try {
+              this.sendAction('LEAVE', { nickname: this.state.nickname });
+            } catch (_) {}
+          }
+        });
+      }
+
+      // Check if this user was previously in a room in this same tab session (e.g., F5 reload)
       const prevRoom = this._getStorage('roomCode');
       if (prevRoom && prevRoom.length === 6) {
         const wasHost = this._getStorage('isHost') === '1';
@@ -313,9 +368,10 @@
           this._handleIncomingMessage(message.payloadString);
         };
 
+        const topic = `filmviewer/jam/v1/${this.state.roomCode}`;
         const connectOptions = {
           timeout: 6,
-          keepAliveInterval: 30,
+          keepAliveInterval: 15,
           cleanSession: true,
           useSSL: true,
           onSuccess: () => {
@@ -326,7 +382,6 @@
             this.state.statusType = 'success';
 
             // Subscribe to room topic
-            const topic = `filmviewer/jam/v1/${this.state.roomCode}`;
             _client.subscribe(topic, { qos: 0 });
 
             // Announce presence
@@ -362,6 +417,20 @@
             }
           }
         };
+        if (typeof Paho.MQTT.Message === 'function') {
+          try {
+            const willMsg = new Paho.MQTT.Message(JSON.stringify({
+              type: 'LEAVE',
+              clientId: this.state.clientId,
+              nickname: this.state.nickname,
+              roomCode: this.state.roomCode,
+              sentAt: Date.now(),
+            }));
+            willMsg.destinationName = topic;
+            willMsg.qos = 0;
+            connectOptions.willMessage = willMsg;
+          } catch (_) {}
+        }
 
         _client.connect(connectOptions);
       } catch (err) {
@@ -526,6 +595,8 @@
         }
 
         case 'PING': {
+          const peer = this.state.peers.get(senderId);
+          if (peer) peer.lastSeen = Date.now();
           this.sendAction('PONG', { origT: data.sentAt, targetId: senderId });
           break;
         }
@@ -1176,10 +1247,25 @@
         }
       }, 2500);
 
-      // Ping peers every 5s to measure latency
+      // Ping peers every 5s and drop peers silent for > 22s (tab closed/session died)
       _pingTimer = setInterval(() => {
         if (!this.isActive() || this.state.peers.size === 0) return;
-        this.sendAction('PING', {});
+        const now = Date.now();
+        let removedAny = false;
+        this.state.peers.forEach((peer, peerId) => {
+          if (peer.lastSeen && (now - peer.lastSeen > 22000)) {
+            this.state.peers.delete(peerId);
+            removedAny = true;
+          }
+        });
+        if (removedAny) {
+          this.updateSidebarBadge();
+          this.renderSettings();
+          this._updatePlayerPills();
+        }
+        if (this.state.peers.size > 0) {
+          this.sendAction('PING', {});
+        }
       }, 5000);
     },
 

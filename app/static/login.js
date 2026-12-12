@@ -1,6 +1,24 @@
 (function () {
   "use strict";
 
+  // Whenever the user lands on /login (session expired, logged out, or fresh open),
+  // any prior JAM room participation must die cleanly so re-logging in starts fresh.
+  try {
+    [sessionStorage, localStorage].forEach(function (store) {
+      if (!store || typeof store.length !== "number") return;
+      var rm = [];
+      for (var i = 0; i < store.length; i++) {
+        var k = store.key(i);
+        if (k && k.indexOf("fv_jam_") === 0 &&
+            (k.endsWith("_roomCode") || k.endsWith("_isHost") ||
+             k === "fv_jam_room_code" || k === "fv_jam_is_host")) {
+          rm.push(k);
+        }
+      }
+      rm.forEach(function (k) { store.removeItem(k); });
+    });
+  } catch (_) {}
+
   const form = document.getElementById("auth-form");
   const usernameInput = document.getElementById("auth-username");
   const passwordInput = document.getElementById("auth-password");
@@ -27,7 +45,7 @@
     }
     const max = body.max_attempts || 10;
     const used = Math.min(max, Math.max(0, body.attempts_used));
-    const rem = Math.max(0, body.attempts_remaining ?? (max - used));
+    const rem = Math.max(0, typeof body.attempts_remaining === "number" ? body.attempts_remaining : (max - used));
     const pct = Math.round((used / max) * 100);
     const critical = !!body.locked || rem <= 3;
 
@@ -70,7 +88,7 @@
 
   async function checkStatus() {
     try {
-      const res = await fetch("/api/auth/status");
+      const res = await fetch("/api/auth/status", { credentials: "same-origin" });
       if (!res.ok) return;
       const data = await res.json();
       if (!data.setup_done) {
@@ -97,8 +115,45 @@
     }
   }
 
-  form.addEventListener("submit", async function (e) {
-    e.preventDefault();
+  function isEnterKey(e) {
+    return e && (e.key === "Enter" || e.keyCode === 13 || e.keyCode === 66 || e.keyCode === 160);
+  }
+
+  if (usernameInput && passwordInput) {
+    usernameInput.addEventListener("keydown", function (e) {
+      if (isEnterKey(e)) {
+        e.preventDefault();
+        if (!(passwordInput.value || "").trim()) {
+          passwordInput.focus();
+        } else {
+          submitAuthForm();
+        }
+      }
+    });
+    passwordInput.addEventListener("keydown", function (e) {
+      if (isEnterKey(e)) {
+        e.preventDefault();
+        if (isSetupMode && confirmInput && !(confirmInput.value || "").trim()) {
+          confirmInput.focus();
+        } else {
+          submitAuthForm();
+        }
+      }
+    });
+  }
+  if (confirmInput) {
+    confirmInput.addEventListener("keydown", function (e) {
+      if (isEnterKey(e)) {
+        e.preventDefault();
+        submitAuthForm();
+      }
+    });
+  }
+
+  let isSubmitting = false;
+
+  async function submitAuthForm() {
+    if (isSubmitting) return;
     showAlert(null);
     showAttempts(null);
 
@@ -130,12 +185,18 @@
       }
     }
 
+    if (document.activeElement && typeof document.activeElement.blur === "function") {
+      try { document.activeElement.blur(); } catch (_) {}
+    }
+
+    isSubmitting = true;
     setSubmitting(true);
 
     try {
       const endpoint = isSetupMode ? "/api/auth/setup" : "/api/auth/login";
       const res = await fetch(endpoint, {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
@@ -146,6 +207,7 @@
         showAlert(errorMsg);
         showAttempts(body);
         setSubmitting(false);
+        isSubmitting = false;
         return;
       }
 
@@ -157,7 +219,13 @@
     } catch (err) {
       showAlert("Errore di connessione con il server. Riprova tra poco.");
       setSubmitting(false);
+      isSubmitting = false;
     }
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    submitAuthForm();
   });
 
   checkStatus();

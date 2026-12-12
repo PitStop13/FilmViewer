@@ -4,11 +4,12 @@
 
 <p align="center">
   <b>Un'interfaccia web moderna, veloce e intuitiva per esplorare, guardare e scaricare film e serie TV per uso personale.</b><br/>
-  Watch Party JAM sincronizzato in tempo reale, streaming player HLS con modalità Riempi Schermo (rimozione barre nere per PC e mobile in stile Netflix), App Android dedicata a schermo intero (<code>SC-Panel.apk</code>), catalogo dinamico di Film e Serie TV, auto-recovery intelligente del dominio, motore di download persistente con pausa/ripresa/cancellazione pulita, I miei Preferiti (❤️), 9 temi personalizzati (incluso Nero OLED) e gestione multi-utenza con ruoli e richieste.
+  App nativa standalone per <b>Android TV, Fire TV &amp; Smartphone</b> (<code>FilmViewer.apk</code> con Kotlin, Jetpack Compose e ExoPlayer/Media3), Watch Party JAM sincronizzato in tempo reale con conferma pre-avvio, modalità Web 10-Foot per Smart TV, streaming player HLS con selettore Sottotitoli/Audio/Qualità e Riempi Schermo in stile Netflix, auto-recovery intelligente del dominio, motore di download persistente su SQLite, I miei Preferiti (❤️), 9 temi personalizzati (incluso Nero OLED) e gestione multi-utenza con ruoli e richieste.
 </p>
 
 <p align="center">
   <a href="#-guida-allinstallazione"><img src="https://img.shields.io/badge/Installazione-CasaOS_%7C_Windows_%7C_macOS_%7C_Linux-brightgreen?style=flat-square" alt="Install"/></a>
+  <a href="#-download-e-installazione-su-smart-tv-android-tv--fire-tv-apk"><img src="https://img.shields.io/badge/App_APK-Android_TV_%7C_Fire_TV_%7C_Mobile-blueviolet?style=flat-square" alt="Android TV APK"/></a>
   <a href="#-funzionalità-principali"><img src="https://img.shields.io/badge/Funzionalità-JAM_Watch_Party_%2B_Streaming_%2B_Download_%2B_AutoDomain_%2B_MultiUser-orange?style=flat-square" alt="Features"/></a>
   <a href="#-crediti-e-disclaimer"><img src="https://img.shields.io/badge/Licenza-MIT_%7C_Non--Commercial-blue?style=flat-square" alt="License"/></a>
 </p>
@@ -27,16 +28,19 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
 
 ## ✨ Funzionalità Principali
 
-### 🍿 JAM (Watch Party Sincronizzata in Tempo Reale)
-- **Accesso Diretto dalla Barra Laterale (`#/jam`):** Ora accessibile direttamente dalla navigazione laterale per tutti gli utenti (sia amministratori sia utenti base). Ogni utente può creare o gestire le proprie stanze in totale autonomia.
-- **Guarda Insieme a Distanza:** Crea una stanza istantanea o unisciti a una sessione con codice a 6 caratteri o tramite link diretto di invito copiabile con un clic.
-- **Sincronizzazione Totale di Play, Pausa e Salto Temporale:** Quando un partecipante mette in pausa, riprende o salta in un punto del film, tutti i dispositivi connessi si sincronizzano all'istante con compensazione automatica della latenza.
-- **Proposta di Visione Condivisa (Watch Party):**
-  - Quando sei all'interno di una JAM e avvii la riproduzione di un titolo, compare a tutti i partecipanti un pop-up con la proposta di visione (*"TIZIO ha avviato la riproduzione di... Unisciti / Rifiuta"*).
-  - La riproduzione rimane in attesa finché gli altri rispondono o finché il conduttore non decide di avviare subito.
-  - Overlay informativo sullo stato di preparazione dei partecipanti (*In attesa*, *Pronto*).
-- **Conto alla Rovescia Sincronizzato (3... 2... 1... VIA!):** Non appena tutti i partecipanti hanno preparato il flusso, scatta un countdown animato a schermo intero sincronizzato al millisecondo, facendo partire la visione esattamente nello stesso istante per tutti.
-- **Chat e Presenza Live:** Pannello laterale per chattare durante la visione, contatore partecipanti con avatar, indicatore di stato della connessione MQTT/WebSocket sicura e auto-riconnessione silenziosa.
+### 🍿 JAM (Watch Party Sincronizzata in Tempo Reale — Web & APK)
+- **Accesso Diretto dalla Barra Laterale (`#/jam` e App Android):** Accessibile direttamente a tutti gli utenti (sia su browser PC/TV sia sull'APK standalone Android TV/Mobile) con piena interoperabilità cross-platform sullo stesso codice stanza a 6 cifre.
+- **Guarda Insieme a Distanza:** Crea una stanza istantanea o unisciti con codice `#123 456` o tramite link diretto di invito copiabile con un clic.
+- **Sincronizzazione Totale di Play, Pausa, Seek & Anti-Drift:** Quando un partecipante mette in pausa, riprende o salta in un punto del film, tutti i dispositivi connessi si sincronizzano automaticamente con soglia anti-drift regolabile (`1.0s` / `1.5s` / `2.5s`), ping RTT live e pulsante rapido **Forza Sincro** (accessibile anche direttamente dal player).
+- **Richiesta e Proposta di Visione Condivisa (Watch Party):**
+  - Quando sei in una JAM con partecipanti connessi e avvii un titolo, il sistema **chiede conferma prima di partire**: invia una proposta a tutti (*"TIZIO vuole iniziare la visione di... Accetta e Guarda / Rifiuta"*) evitando partenze unilaterali o sorprese.
+  - Sull'app Android puoi anche scegliere sul momento **Guarda Insieme (Watch Party)**, **Solo io** oppure **Annulla**.
+  - La riproduzione resta in pausa con pannello di stato in tempo reale (*In attesa*, *Caricamento video*, *Pronto al via!*, *Ha rifiutato*) finché tutti non sono pronti o finché chi ospita non preme **Avvia ora per tutti**.
+- **Conto alla Rovescia Sincronizzato (`3 · 2 · 1 · VIA!`):** Appena i partecipanti pronti hanno bufferizzato lo stream, scatta il countdown sincronizzato che avvia la riproduzione simultaneamente per tutta la stanza.
+- **Gestione Pulita delle Uscite (Zero Blocchi / Mai "Incantato"):**
+  - La partecipazione alla stanza su web è isolata alla sessione/scheda corrente (`sessionStorage`), così al logout o riapertura scheda non restano stanze fantasma; chiusura tab (`pagehide`), MQTT **Last Will (LWT)** e timeout automatico peer inattivi (`> 22s`) notificano subito gli altri partecipanti.
+  - Chiudere il player o uscire dalla JAM durante una proposta annulla automaticamente l'attesa (`PARTY_CANCEL`) liberando subito tutti i dispositivi coinvolti.
+- **Chat, Presenza Live & Riconnessione Silenziosa:** Chat integrata su Web, lista partecipanti con badge Host/Partecipante e auto-riconnessione trasparente tra i broker WSS (HiveMQ / EMQX, con DNS over HTTPS sull'APK).
 
 ---
 
@@ -110,7 +114,8 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
   - Sfumatura superiore cinematografica con `backdrop-filter: blur(8px)` che garantisce contrasto e leggibilità assoluta su qualsiasi scena.
   - Comportamento mouse intelligente: l'intestazione si mostra all'avvio a schermo intero e sui movimenti del mouse, rimanendo permanentemente visibile finché il cursore staziona sopra di essa.
 - **Risoluzione Automatica per Serie TV:** Seleziona in automatico l'ultimo episodio guardato o avvia il primo episodio di default, con passaggio fluido all'episodio successivo.
-- **Selettore Risoluzione & Audio:** Scelta rapida della qualità video (Auto, 1080p, 720p, 480p) e selezione delle tracce audio disponibili.
+- **Selettore Risoluzione, Audio & Sottotitoli:** Scelta rapida della qualità video, selezione delle tracce audio disponibili e menu dedicato ai **sottotitoli HLS** (inclusa disattivazione rapida con un clic).
+- **Modalità TV Web 10-Foot UI (`tv-mode.js` & `firetv.css`):** Rilevamento automatico per browser TV/Fire TV (o attivabile manualmente aggiungendo `?tv=1` all'URL) con navigazione spaziale D-Pad (`TVNav`), barra ricerca con supporto input vocale, interfaccia player TV (`TVPlayer`) e focus ring ad alto contrasto.
 - **Set Completo di Scorciatoie da Tastiera:**
   - `Spazio` o `K`: Play / Pausa.
   - `Freccia Destra` / `Freccia Sinistra` o `L` / `J`: Salto rapido di ±10 secondi avanti/indietro.
@@ -136,11 +141,15 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
 
 ---
 
-### 📱 App Android Fullscreen (`SC-Panel.apk`), PWA & Ottimizzazione Mobile
-- **App Android Nativa Scaricabile (`SC-Panel.apk`):**
-  - Scaricabile direttamente dal menu laterale o dalla schermata di login del pannello (**Scarica App Android**).
-  - Si apre **a schermo intero** senza barra degli indirizzi o schede di Chrome, collegandosi direttamente all'IP locale del tuo server (`http://<IP-SERVER>:9876`, modificabile in qualsiasi momento dal menu *Cambia server* o dalla schermata di errore).
-  - Mantiene la sessione salvata tramite cookie persistenti, supporta la riproduzione video fullscreen con rotazione automatica in orizzontale e il download diretto dei file.
+### 📱 App Android TV, Fire TV & Smartphone Standalone (`FilmViewer.apk`)
+- **App Nativa Unificata e 100% Standalone (`FilmViewer.apk` — Kotlin, Jetpack Compose & Media3 ExoPlayer):**
+  - Sostituisce il vecchio wrapper WebView (`SC-Panel.apk`) con un'applicazione Android nativa completa, scaricabile dal menu laterale o dalla pagina di login del pannello (**Scarica App TV & Mobile**).
+  - **Funziona in totale autonomia anche senza tenere acceso alcun server/PC in casa:** include DNS parallelo **DoH** (Cloudflare, Google, Quad9), gestione cookie Cloudflare, **Auto-Recovery del dominio** integrato direttamente nell'app, ricerca, catalogo, serie seguite con notifiche locali, Preferiti, **Continua a guardare** (con tasto rapido **Rimuovi da Continua a guardare** nella scheda del titolo) e profili locali stile Netflix senza password (primo profilo Admin, successivi Base) con tutti i 9 temi grafici.
+  - **Ottimizzata per Android TV / Telecomando D-Pad & Smartphone:**
+    - Layout TV compatto (`~30%` più contenuto per TV 27"–75" 4K senza tagli verticali), navigation rail laterale con logo brand ufficiale (`app_brand_icon.png`) e banner rettangolare full-bleed per i launcher TV (`tv_banner.png`).
+    - **Campi di testo TV-safe (`FilmTextField`):** navigando con le frecce del telecomando, la tastiera virtuale **non si apre da sola**; si attiva solo premendo OK/clic e al termine mantiene il focus sul campo per spostarsi comodamente in tutte le direzioni.
+    - **Player Nativo ExoPlayer/Media3:** avvio rapido (`DefaultLoadControl`), massima qualità consentita dalla rete con possibilità di scelta manuale per Qualità Video, Tracce Audio e Sottotitoli, ricerca veloce sulla timeline tramite frecce telecomando (con preview temporale dinamica), salto ±10s, **Zoom / Adatta schermo** sia su Mobile sia su TV e ritorno diretto alla **scheda descrittiva del film/serie** quando si preme *Indietro* (anche avviando da *Continua a guardare*).
+    - **JAM Watch Party Nativo Ridisenato:** schermata JAM ottimizzata a doppia colonna su TV/Tablet e impilata su Mobile, conferma prima di avviare un film mentre si è in stanza con amici, inviti globali ovunque nell'app, attesa sincronizzata, `3-2-1-VIA!` e uscita pulita.
 - **PWA & Icone Dedicate:** Supporto completo a `manifest.webmanifest` (icone PNG 192px/512px/maskable) e Service Worker per installazione su HTTPS o aggiunta alla schermata Home su iOS/Safari.
 - **UX Mobile Fluida a 60 FPS:** Barra di navigazione inferiore dedicata (*Home, Preferiti, Richieste, Download, File*), scroll touch nativo accelerato su GPU (senza listener globali bloccanti né `backdrop-filter` pesanti sulle card), pillole filtro scorrevoli su riga singola e header compatto.
 
@@ -153,6 +162,54 @@ FilmViewer è un'applicazione web moderna concepita per la fruizione domestica e
 - **Card e Locandine Perfettamente Proporzionate & Uniformi:** Dimensioni rigorosamente uniformi e bilanciate in stile cinema/Netflix su tutte le sezioni (Home, Ricerca, Preferiti), eliminando qualsiasi disparità di altezza o larghezza tra i titoli.
 - **Completamente Responsive:** Layout ottimizzato per l'uso da smartphone, tablet, computer e browser per Smart TV. Sui display mobili le card non vengono tagliate sui bordi e garantiscono uno scroll orizzontale tattile fluido.
 - **DNS Cache In-Memory:** Cache interna ad alta velocità che elimina i ritardi di risoluzione DNS tipici dei container Docker su Windows e Linux.
+
+---
+
+## 📺 Download e Installazione su Smart TV, Android TV & Fire TV (`.apk`)
+
+> [!IMPORTANT]
+> **REQUISITO FONDAMENTALE DI COMPATIBILITÀ:**  
+> Per installare direttamente il file **`FilmViewer.apk`**, il televisore (o la chiavetta/TV Box collegato) **DEVE essere basato su sistema Android e SUPPORTARE l'installazione di file `.apk`**.
+> - ✅ **Compatibili nativamente con `.apk`:** **Android TV**, **Google TV** (TCL, Sony Bravia, Philips, Hisense Android/Google TV, Xiaomi TV/Mi Box), **Amazon Fire TV / Fire TV Stick**, **NVIDIA Shield TV** e box Android (`Android 7.0+` / API 24+).
+> - ❌ **NON compatibili con `.apk`:** **Samsung Smart TV (Tizen OS)**, **LG Smart TV (webOS)** e TV Hisense con sistema proprietario **VIDAA** non supportano l'installazione di file `.apk` Android.  
+>   *Come usarle comunque:* apri il browser integrato della TV verso il tuo server aggiungendo `?tv=1` (`http://<IP-SERVER>:9876/?tv=1` per attivare la modalità Web TV ottimizzata per telecomando), oppure collega una economica chiavetta **Fire TV Stick / Google TV / Android TV Box** a una porta HDMI.
+
+### Dove scaricare `FilmViewer.apk`
+Una volta avviato il pannello FilmViewer su PC/NAS/CasaOS, il pacchetto `.apk` firmato è sempre servito direttamente dal tuo server:
+- Dalla **schermata di login** oppure dalla **barra laterale** cliccando **"Scarica App TV & Mobile"** (`http://<IP-DEL-TUO-SERVER>:9876/static/filmviewer.apk`).
+
+---
+
+### 1. Installazione su Android TV / Google TV (TCL, Sony, Philips, NVIDIA Shield, Xiaomi)
+
+#### Metodo A — Da rete locale con l'app *Downloader* (Più veloce, senza USB)
+1. Apri il Play Store della TV e installa l'app gratuita **Downloader** (di *AFTVnews*) oppure **Send Files to TV**.
+2. Nelle impostazioni della TV vai su **App → Sicurezza e restrizioni → Origini sconosciute** (o *Installa app sconosciute*) e abilita il permesso per **Downloader** (o per il tuo File Manager).
+3. Apri **Downloader**, digita l'indirizzo del tuo server:
+   `http://<IP-DEL-TUO-SERVER>:9876/static/filmviewer.apk`
+   e conferma per scaricare e installare l'app **FilmViewer**.
+4. Troverai l'app direttamente nel launcher della TV con banner orizzontale dedicato (puoi anche compilare o trasferire manualmente il file da PC/telefono con *Send Files to TV*).
+
+#### Metodo B — Tramite Chiavetta USB
+1. Scarica `FilmViewer.apk` dal pannello su PC/Smartphone e copialo su una chiavetta USB.
+2. Inserisci la chiavetta nella porta USB della TV e aprila con un File Manager installato dal Play Store (es. *FX File Explorer* o *File Commander*).
+3. Seleziona `FilmViewer.apk`, consenti l'installazione da origini sconosciute quando richiesto e completa il setup.
+
+---
+
+### 2. Installazione su Amazon Fire TV / Fire TV Stick
+1. Dalla Home della Fire TV vai in **Impostazioni → La mia Fire TV → Informazioni**, seleziona il nome del dispositivo e **premi il tasto centrale 7 volte** per sbloccare le *Opzioni sviluppatore* (se non già visibili).
+2. Torna in **Impostazioni → La mia Fire TV → Opzioni sviluppatore → Installa applicazioni sconosciute** e attiva l'opzione per **Downloader**.
+3. Scarica dallo store Amazon l'app **Downloader**, aprila e inserisci l'URL:
+   `http://<IP-DEL-TUO-SERVER>:9876/static/filmviewer.apk`
+4. Clicca **Installa** al termine del download *(in alternativa puoi inviarlo da PC con `adb install -r app/static/filmviewer.apk`)*.
+
+---
+
+### 3. Installazione su Smartphone e Tablet Android
+1. Apri `http://<IP-DEL-TUO-SERVER>:9876` dal browser del telefono e tocca **Scarica App TV & Mobile** (in basso nella schermata di login o nella barra laterale).
+2. Apri il file `FilmViewer.apk` scaricato e consenti l'installazione di app da questa origine quando richiesto da Android.
+3. Una volta installata, puoi utilizzare **FilmViewer anche fuori casa senza avere il server PC acceso**: ti basterà creare il profilo iniziale in app (con auto-discovery automatico del dominio attivo).
 
 ---
 

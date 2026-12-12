@@ -29,7 +29,7 @@ def test_pwa_manifest_and_service_worker_publicly_accessible(client):
 
 
 def test_android_apk_publicly_downloadable(client):
-    res = client.get("/static/sc-panel.apk")
+    res = client.get("/static/filmviewer.apk")
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("application/vnd.android.package-archive")
     assert res.content[:2] == b"PK"
